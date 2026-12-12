@@ -1,7 +1,7 @@
 @import url("app.css") layer(store-legacy);
 @import url("specificity.css") layer(store-legacy);
 
-/* Let sticky controls follow the full catalog, including long filter results. */
+/* Let the page grow with the catalog, including long filter results. */
 .store-page { height: auto; min-height: 100%; }
 
 .store-page .site-header {
@@ -340,23 +340,6 @@
   .notice-cart { grid-area: 2 / 2 / auto / 4; justify-self: start; padding: 0; }
   .store-notice [role="status"] { grid-column: 2 / 4; }
 }
-
-.contact-dock {
-  position: sticky;
-  inset-block-end: env(safe-area-inset-bottom, 0px);
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-end;
-  block-size: 0;
-  z-index: 4;
-}
-
-.store-contact {
-  margin-block-end: 1rem;
-  box-shadow: 0 8px 28px #152d2126, 0 2px 5px #152d2114;
-}
-
-.store-page:has(.mobile-nav[open]) .store-contact { visibility: hidden; }
 
 .store-page :is(.btn-form, .btn-checkout) {
   min-block-size: 2.75rem;

@@ -1,6 +1,7 @@
 <?php
 include __DIR__ . '/config/db.php';
 require_once __DIR__ . '/config/auth.php';
+require_once __DIR__ . '/config/paths.php';
 startAccountSession($conn);
 
 // Keep the shopper's selected filters through account redirects.
@@ -232,8 +233,8 @@ $conn->close();
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;display=swap">
   <link rel="stylesheet" href="assets/motion/motion.css">
-  <link rel="stylesheet" href="assets/css/styles.css">
-  <link rel="stylesheet" href="assets/css/store.css">
+  <link rel="stylesheet" href="<?= storeEscape(versionedAssetPath('assets/css/styles.css')) ?>">
+  <link rel="stylesheet" href="<?= storeEscape(versionedAssetPath('assets/css/store.css')) ?>">
   <script>document.documentElement.classList.add('m-enter'); setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700);</script>
   <script type="module" src="assets/motion/motion.js"></script>
   <script type="module" src="assets/moments/moments.js"></script>
@@ -363,10 +364,6 @@ $conn->close();
       </div>
     </section>
   </main>
-
-  <div class="wrap contact-dock">
-    <a class="btn btn--primary store-contact" href="#contact">Contact</a>
-  </div>
 
   <footer class="site-footer" id="footer">
     <div class="wrap">

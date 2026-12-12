@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/config/paths.php';
+
 function recentHomepageProducts(): ?array
 {
     if (!extension_loaded('mysqli')) {
@@ -28,10 +30,7 @@ function homeEscape(?string $value): string
 
 function homepageAssetUrl(string $path): string
 {
-    $file = __DIR__ . '/' . $path;
-    $version = is_file($file) ? hash_file('sha256', $file) : false;
-
-    return homeEscape($version === false ? $path : $path . '?v=' . substr($version, 0, 12));
+    return homeEscape(versionedAssetPath($path));
 }
 
 $recentProducts = recentHomepageProducts();
