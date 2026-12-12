@@ -233,10 +233,6 @@ $conn->close();
   <link rel="stylesheet" href="assets/motion/motion.css">
   <link rel="stylesheet" href="assets/css/styles.css">
   <link rel="stylesheet" href="assets/css/store.css">
-  <?php if ($signedIn): ?>
-    <link rel="stylesheet" href="assets/css/chat.css">
-    <script defer src="assets/js/store-chat.js"></script>
-  <?php endif; ?>
   <script>document.documentElement.classList.add('m-enter'); setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700);</script>
   <script type="module" src="assets/motion/motion.js"></script>
   <script type="module" src="assets/moments/moments.js"></script>
@@ -367,16 +363,9 @@ $conn->close();
     </section>
   </main>
 
-  <?php if ($signedIn): ?>
-  <div class="chat-dock">
-    <button class="chat-fab" id="open-user-chat" type="button" aria-label="Open chat" aria-expanded="false" aria-controls="user-chat">
-      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-        <path d="M6 18H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-9l-5 4zM7 9h10M7 13h6"/>
-      </svg>
-      <span>Chat</span>
-    </button>
+  <div class="contact-dock">
+    <a class="btn btn--primary store-contact" href="#contact">Contact</a>
   </div>
-  <?php endif; ?>
 
   <footer class="site-footer" id="footer">
     <div class="wrap">
@@ -392,7 +381,7 @@ $conn->close();
             <li><a class="m-link" href="pages/story.html">Our story</a></li>
           </ul>
         </nav>
-        <nav aria-labelledby="footer-contact">
+        <nav id="contact" aria-labelledby="footer-contact" tabindex="-1">
           <p class="site-footer__heading" id="footer-contact">Get in touch</p>
           <ul>
             <li><a class="m-link" href="https://www.facebook.com/AngelsThrift11">Facebook <span aria-hidden="true">↗</span></a></li>
@@ -554,23 +543,6 @@ $conn->close();
   <button type="button" class="notice-cart" hidden>View cart</button>
   <button type="button" class="notice-close" aria-label="Dismiss notification">×</button>
 </div>
-
-<?php if ($signedIn): ?>
-<div class="store-chat" id="user-chat" role="dialog" aria-labelledby="chat-title" data-user="<?= (int) $_SESSION['user_id'] ?>" hidden>
-  <div class="store-chat__header">
-    <img src="assets/images/home-logo.webp" width="34" height="34" alt="">
-    <strong id="chat-title">Chat with Revalue</strong>
-    <button id="close-user-chat" type="button" aria-label="Close chat">×</button>
-  </div>
-  <div id="user-chat-box" role="log" aria-label="Conversation"></div>
-  <p id="chat-status" role="status"></p>
-  <form id="user-chat-form">
-    <input type="hidden" name="csrf_token" value="<?= storeEscape(csrfToken()) ?>">
-    <input type="text" name="message" id="user-chat-input" aria-label="Message" placeholder="Write a message…" autocomplete="off" required>
-    <button type="submit" disabled>Send</button>
-  </form>
-</div>
-<?php endif; ?>
 
 <script>
   <?php if ($loginError || $registerError || $registerSuccess): ?>

@@ -44,12 +44,6 @@ function isAdmin(mysqli $conn): bool
     return ($user['role'] ?? null) === 'admin';
 }
 
-function supportAdminId(mysqli $conn): int
-{
-    $result = $conn->query("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
-    return (int) ($result->fetch_assoc()['id'] ?? 0);
-}
-
 function requireAdminPage(mysqli $conn): void
 {
     header('Cache-Control: no-store');

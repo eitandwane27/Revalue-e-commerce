@@ -289,11 +289,11 @@
 .store-page .cart-header { padding: 1rem; background: var(--surface); }
 .store-page .cart-header h2 { margin: 0; }
 
-.store-page :is(.store-notice, .store-chat, .cart-modal, .confirm-dialog) button {
+.store-page :is(.store-notice, .cart-modal, .confirm-dialog) button {
   box-shadow: none;
   transform: none;
 }
-.store-page :is(.notice-close, .confirm-close, #close-user-chat) { padding: 0; }
+.store-page :is(.notice-close, .confirm-close) { padding: 0; }
 .store-notice {
   position: fixed;
   z-index: 10001;
@@ -337,7 +337,25 @@
   .store-notice [role="status"] { grid-column: 2 / 4; }
 }
 
-.store-page :is(.btn-form, .btn-checkout, .chat-fab) {
+.contact-dock {
+  position: sticky;
+  bottom: 0;
+  height: 0;
+  z-index: 4;
+}
+
+.store-contact {
+  position: absolute;
+  inset-inline-end: var(--gutter);
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  box-shadow: 0 8px 28px #152d2126, 0 2px 5px #152d2114;
+}
+
+.store-page:has(.mobile-nav[open]) .store-contact { visibility: hidden; }
+.store-contact:hover { background: var(--mint-ink); }
+#contact { scroll-margin-block-start: calc(var(--header-height) + 1rem); }
+
+.store-page :is(.btn-form, .btn-checkout) {
   min-block-size: 2.75rem;
   border-radius: var(--radius);
   background: var(--action);
@@ -434,25 +452,25 @@
 .confirm-close:hover, .confirm-cancel:hover { background: var(--surface); }
 .confirm-confirm { background: #923820; color: var(--card); box-shadow: none; }
 .confirm-confirm:hover { background: #752b18; }
-.store-page :is(.confirm-dialog, .cart-modal, .store-chat, #auth-overlay) :focus-visible {
+.store-page :is(.confirm-dialog, .cart-modal, #auth-overlay) :focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .store-notice { transform: translateY(-6px); transition: opacity 160ms, transform 160ms, visibility 160ms; }
   .store-notice.show { transform: none; }
-  .store-chat, .confirm-dialog, .cart-modal { animation: store-open 180ms ease-out; }
-  .store-page :is(.chat-fab, .store-chat button, .confirm-btn, .btn-remove, .notice-cart, .notice-close, .btn-checkout, .btn-form) {
+  .confirm-dialog, .cart-modal { animation: store-open 180ms ease-out; }
+  .store-page :is(.confirm-btn, .btn-remove, .notice-cart, .notice-close, .btn-checkout, .btn-form) {
     transition: translate 140ms ease-out, background-color 160ms, color 160ms;
   }
-  .store-page :is(.chat-fab, .store-chat button, .confirm-btn, .btn-remove, .notice-cart, .notice-close):hover:enabled { translate: 0 -1px; }
+  .store-page :is(.confirm-btn, .btn-remove, .notice-cart, .notice-close):hover:enabled { translate: 0 -1px; }
   .store-page button:enabled:active { translate: 0 1px; }
 }
 @keyframes store-open {
   from { opacity: 0; transform: translateY(7px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .store-page :is(.modal, .cart-modal, .confirm-dialog, button, .store-chat, .store-notice) {
+  .store-page :is(.modal, .cart-modal, .confirm-dialog, button, .store-notice) {
     animation: none;
     transition: none;
     transform: none;
