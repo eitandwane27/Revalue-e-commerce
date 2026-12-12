@@ -14,18 +14,13 @@
   text-decoration: none;
 }
 
-.store-page .mobile-nav__panel button,
-.store-page .site-footer__legal button {
-  min-block-size: 2.75rem;
+.store-page .mobile-nav__panel button {
+  min-block-size: 3.125rem;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
-}
-
-.store-page .mobile-nav__panel button {
-  min-block-size: 3.125rem;
   text-align: start;
   font-size: 0.875rem;
   font-weight: 700;
@@ -33,8 +28,17 @@
   text-transform: uppercase;
 }
 
-.store-page .site-footer__legal button { font-size: 0.875rem; }
 .store-page .site-footer__legal p { color: inherit; }
+
+.store-logout {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  font: inherit;
+  cursor: pointer;
+}
 
 .store-account { background: var(--card); }
 
@@ -339,21 +343,20 @@
 
 .contact-dock {
   position: sticky;
-  bottom: 0;
-  height: 0;
+  inset-block-end: env(safe-area-inset-bottom, 0px);
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  block-size: 0;
   z-index: 4;
 }
 
 .store-contact {
-  position: absolute;
-  inset-inline-end: var(--gutter);
-  bottom: calc(1rem + env(safe-area-inset-bottom));
+  margin-block-end: 1rem;
   box-shadow: 0 8px 28px #152d2126, 0 2px 5px #152d2114;
 }
 
 .store-page:has(.mobile-nav[open]) .store-contact { visibility: hidden; }
-.store-contact:hover { background: var(--mint-ink); }
-#contact { scroll-margin-block-start: calc(var(--header-height) + 1rem); }
 
 .store-page :is(.btn-form, .btn-checkout) {
   min-block-size: 2.75rem;

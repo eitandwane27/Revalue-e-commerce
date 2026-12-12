@@ -512,9 +512,10 @@ img { display: block; max-width: 100%; }
 .site-footer__brand p { max-inline-size: 26ch; margin-top: 0.75rem; color: #c8d4c7; font-size: 0.9375rem; }
 .site-footer__heading { color: #c8d4c7; font-size: 0.75rem; font-weight: 750; letter-spacing: 0.12em; text-transform: uppercase; }
 .site-footer ul { padding: 0; list-style: none; }
-.site-footer li a, .site-footer__legal a { display: inline-flex; align-items: center; gap: 0.4rem; min-block-size: 2.75rem; font-size: 0.875rem; }
+.site-footer li a, .site-footer__legal :is(a, button) { display: inline-flex; align-items: center; gap: 0.4rem; min-block-size: 2.75rem; font-size: 0.875rem; }
 .site-footer__legal { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; border-top: 1px solid #516053; padding-top: 0.6rem; color: #c8d4c7; font-size: 0.75rem; }
-.site-footer__legal div { display: flex; gap: 1rem; }
+.site-footer__legal div { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.site-footer__legal form { display: flex; }
 
 @media (max-width: 63.99rem) {
   .product-rail { --cards-visible: 3; --rail-gaps: 2; }

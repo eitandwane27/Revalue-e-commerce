@@ -101,8 +101,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
 
 // ---- Handle Logout ----
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['logout'])) {
+    requirePostToken();
     session_destroy();
-    header("Location: store.php");
+    header("Location: " . $storeReturn, true, 303);
     exit();
 }
 
@@ -363,7 +364,7 @@ $conn->close();
     </section>
   </main>
 
-  <div class="contact-dock">
+  <div class="wrap contact-dock">
     <a class="btn btn--primary store-contact" href="#contact">Contact</a>
   </div>
 
@@ -395,7 +396,10 @@ $conn->close();
           <a class="m-link" href="pages/privacy.html">Privacy</a>
           <a class="m-link" href="pages/terms.html">Terms</a>
           <?php if ($signedIn): ?>
-            <form method="post"><button type="submit" name="logout">Log out</button></form>
+            <form method="post">
+              <input type="hidden" name="csrf_token" value="<?= storeEscape(csrfToken()) ?>">
+              <button class="m-link store-logout" type="submit" name="logout" value="1">Log out</button>
+            </form>
           <?php endif; ?>
         </div>
       </div>
