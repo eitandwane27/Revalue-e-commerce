@@ -1,0 +1,55 @@
+name: Deploy to InfinityFree
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infinityfree-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'eitandwane27/Revalue-e-commerce' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check that FTP secrets are configured
+        env:
+          FTP_USERNAME: ${{ secrets.INFINITYFREE_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.INFINITYFREE_FTP_PASSWORD }}
+        run: |
+          if [[ -z "$FTP_USERNAME" || -z "$FTP_PASSWORD" ]]; then
+            echo "::error::Set INFINITYFREE_FTP_USERNAME and INFINITYFREE_FTP_PASSWORD in this fork's Actions secrets."
+            exit 1
+          fi
+
+      - name: Check out the site
+        uses: actions/checkout@8f4b7f84864484a7bf31766abe9204da3cbe65b3 # v6.2.0
+        with:
+          persist-credentials: false
+
+      - name: Sync website files over FTPS
+        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
+        with:
+          server: ftpupload.net
+          username: ${{ secrets.INFINITYFREE_FTP_USERNAME }}
+          password: ${{ secrets.INFINITYFREE_FTP_PASSWORD }}
+          port: 21
+          protocol: ftps
+          security: strict
+          local-dir: ./revalue/
+          server-dir: /htdocs/revalue/
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.env*
+            config/db.local.php
+            uploads
+            uploads/**
