@@ -1,0 +1,28 @@
+# Local skill installations
+/.agents/skills/
+/.claude/skills/
+/.cursor/skills/
+/.cursor/commands/
+/.cursor/rules/
+/skills-lock.json
+
+# Generated design checks
+/.taste-skill/
+/tastetest-report/
+
+# Local configuration and PHP logs
+.env
+.env.*
+!.env.example
+/revalue/config/db.local.php
+error_log
+*.log
+
+# Private database exports and order uploads
+/database/revalue.sql
+/database/archive/
+/revalue/uploads/*_gcash_*
+/revalue/uploads/proofs/
+
+# Original footage kept locally; the hero uses the smaller home-walkway clips
+/revalue/assets/videos/Conceptual Commercial  thrift Shop  Sony a7siii - Gassel Kandathil (1080p, h264).mp4
