@@ -14,13 +14,27 @@
 .env
 .env.*
 !.env.example
-/revalue/config/db.local.php
+/revalue/config/*.local.php
+.vscode/sftp.json
+.ftpconfig
+*.key
+*.pem
+*.p12
+*.pfx
 error_log
 *.log
 
 # Private database exports and order uploads
-/database/revalue.sql
+*.sql
+*.sql.gz
+*.sql.zip
+*.dump
+!/database/schema.sql
+!/database/migrations/*.sql
+!/tests/demo/seed.sql
+!/tests/demo/listing_fixture.sql
 /database/archive/
+/revalue/uploads/gcash_*
 /revalue/uploads/*_gcash_*
 /revalue/uploads/proofs/
 
