@@ -177,7 +177,7 @@
 
 .fp-actions a:hover {
   color: #15803d;
-  text-decoration: underline;
+  background-color: #e8f4ed;
 }
 
 /* Alert Message */
@@ -199,7 +199,7 @@
 }
 
 .message a:hover {
-  text-decoration: underline;
+  background-color: #e8f4ed;
 }
 
 /* Responsive Design */

@@ -3,8 +3,9 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/paths.php';
-require_once __DIR__ . '/checkout.php';
+require_once __DIR__ . '/demo_orders.php';
 startAccountSession($conn);
+header('Cache-Control: private, no-store');
 
 if (!isset($_SESSION['user_id'])) {
     header('Location: ../index.php');
@@ -20,94 +21,63 @@ function returnToCart(string $message): void
 }
 
 $userId = (int) $_SESSION['user_id'];
-$stmt = $conn->prepare('SELECT address, address2, address3 FROM users WHERE id = ?');
-$stmt->bind_param('i', $userId);
-$stmt->execute();
-$addresses = $stmt->get_result()->fetch_assoc() ?: [];
-$userAddresses = array_filter($addresses, static function (?string $address): bool {
-    $value = strtolower(trim($address ?? ''));
-    return $value !== '' && $value !== 'not provided';
-});
-
-if (!$userAddresses) {
-    returnToCart('Add a shipping address before checking out.');
-}
-
-$errorMessage = '';
+$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
 $selectedPayment = 'Cash on Delivery';
 $shippingAddress = '';
-$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
 
-if ($isPost && isset($_POST['confirm_order'])) {
-    $review = $_SESSION['checkout_review'] ?? null;
-    $token = $_POST['checkout_token'] ?? '';
-    if (!$review || $review['user_id'] !== $userId || !is_string($token) || !hash_equals($review['token'], $token)) {
-        $_SESSION['order_error'] = 'This checkout review has expired. Review your cart to continue.';
-        header('Location: ../account/userDashboard.php?section=cart', true, 303);
-        exit;
-    }
-
-    $selectedItems = $review['items'];
-    $shippingAddress = $_POST['shipping_address'] ?? '';
-    $selectedPayment = $_POST['payment_method'] ?? 'Cash on Delivery';
-    $receipt = null;
-
-    try {
-        if (!in_array($shippingAddress, $userAddresses, true)) {
-            throw new InvalidArgumentException('Choose one of your saved shipping addresses.');
+try {
+    $mode = readStoreMode($conn);
+    syncDemoSession($userId, $mode);
+    $demo = $mode['demo'];
+    $userAddresses = checkoutAddresses($conn, $userId, $demo);
+    if ($isPost && isset($_POST['confirm_order'])) {
+        $review = $_SESSION['checkout_review'] ?? null;
+        $token = $_POST['checkout_token'] ?? '';
+        if (!$review || $review['user_id'] !== $userId || $review['demo'] !== $demo
+            || !is_string($token) || !hash_equals($review['token'], $token)) {
+            // A second tab may have opened a new review. Preserve its token.
+            $_SESSION['order_error'] = 'This checkout review has expired. Review your cart to continue.';
+            header('Location: ../account/userDashboard.php?section=cart', true, 303);
+            exit;
         }
-        if (!in_array($selectedPayment, ['Cash on Delivery', 'GCash'], true)) {
-            throw new InvalidArgumentException('Choose an available payment method.');
+        requireStoreRevision($mode, $review['revision']);
+        $shippingAddress = $_POST['shipping_address'] ?? '';
+        $selectedPayment = $_POST['payment_method'] ?? '';
+        if (!in_array($shippingAddress, $userAddresses, true)
+            || !in_array($selectedPayment, ['Cash on Delivery', 'GCash'], true)) {
+            returnToCart('Choose a valid payment method and shipping address.');
         }
-
-        if ($selectedPayment === 'GCash') {
-            $upload = $_FILES['gcash_receipt'] ?? null;
-            if (!$upload || $upload['error'] !== UPLOAD_ERR_OK) {
-                throw new InvalidArgumentException('Please upload your GCash payment receipt.');
-            }
-
-            $extension = match ((new finfo(FILEINFO_MIME_TYPE))->file($upload['tmp_name'])) {
-                'image/jpeg' => 'jpg',
-                'image/png' => 'png',
-                'image/gif' => 'gif',
-                'image/webp' => 'webp',
-                default => throw new InvalidArgumentException('Upload a JPEG, PNG, GIF or WebP receipt.'),
-            };
-            $target = 'uploads/gcash_' . bin2hex(random_bytes(16)) . '.' . $extension;
-            if (!is_dir(appFilePath('uploads')) && !mkdir(appFilePath('uploads'), 0755, true) && !is_dir(appFilePath('uploads'))) {
-                throw new RuntimeException('Cannot create the receipt directory.');
-            }
-            if (!move_uploaded_file($upload['tmp_name'], appFilePath($target))) {
-                throw new RuntimeException('Cannot save the receipt.');
-            }
-            $receipt = $target;
+        if ($demo) {
+            $reference = placeDemoOrder($conn, $review, $shippingAddress, $selectedPayment, time());
+            header('Location: order_success.php?demo_id=' . $reference, true, 303);
+            exit;
         }
 
         $payment = $selectedPayment === 'GCash' ? 'Online Payment' : $selectedPayment;
-        $orderId = placeOrder($conn, $userId, $selectedItems, $shippingAddress, $payment, $receipt);
+        $upload = $_FILES['gcash_receipt'] ?? null;
+        $orderId = placeOrder($conn, $userId, $review['items'], $shippingAddress, $payment, $upload, $review['revision']);
         if ($orderId === null) {
-            if ($receipt !== null) {
-                unlink(appFilePath($receipt));
-            }
             returnToCart('Your cart changed. Review the available items before placing your order.');
         }
-
         unset($_SESSION['checkout_review']);
         $_SESSION['order_success_id'] = $orderId;
         header('Location: order_success.php?id=' . $orderId, true, 303);
         exit;
-    } catch (InvalidArgumentException $error) {
-        $errorMessage = $error->getMessage();
-    } catch (Throwable $error) {
-        if ($receipt !== null) {
-            unlink(appFilePath($receipt));
-        }
-        error_log('Checkout failed: ' . $error->getMessage());
-        $errorMessage = 'We could not place your order. Please try again.';
     }
-} else {
+
+    $revision = filter_var(($isPost ? $_POST : $_GET)['revision'] ?? null, FILTER_VALIDATE_INT);
+    requireStoreRevision($mode, $revision ?: 0);
+    if (!$userAddresses) {
+        returnToCart('Add a shipping address before checking out.');
+    }
+    if ($demo && $_FILES) {
+        returnToCart('File uploads are unavailable in demo mode.');
+    }
     $cartIds = null;
     if ($isPost) {
+        if (!validCsrfToken($_POST['csrf_token'] ?? null)) {
+            returnToCart('Reload the page and try again.');
+        }
         $submittedIds = $_POST['cart_ids'] ?? [];
         if (!is_array($submittedIds) || !$submittedIds) {
             returnToCart('Select at least one item to check out.');
@@ -122,396 +92,193 @@ if ($isPost && isset($_POST['confirm_order'])) {
         }
         $cartIds = array_values(array_unique($cartIds));
     }
-
-    $selectedItems = checkoutItems($conn, $userId, $cartIds);
-    if (!$selectedItems || ($cartIds !== null && count($selectedItems) !== count($cartIds))) {
-        returnToCart('Some selected items are no longer in your cart. Review your cart to continue.');
-    }
-
-    $token = bin2hex(random_bytes(32));
-    $_SESSION['checkout_review'] = ['user_id' => $userId, 'token' => $token, 'items' => $selectedItems];
+    $review = createCheckoutReview($conn, $userId, $mode, $cartIds);
+    $token = $review['token'];
+    $selectedItems = $review['items'];
+} catch (CheckoutException | StoreModeException | InvalidArgumentException $error) {
+    returnToCart($error->getMessage());
+} catch (Throwable $error) {
+    error_log('Checkout failed: ' . $error->getMessage());
+    returnToCart('Checkout temporarily unavailable');
 }
 
 $grandTotal = checkoutTotal($selectedItems);
 ?>
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-type="product">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Review Checkout</title>
-<link rel="stylesheet" href="../assets/css/checkout.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Review your items, shipping address and payment method at Revalue.">
+  <meta name="theme-color" content="#f8f5ed">
+  <meta name="page-type" content="product">
+  <meta name="site-kind" content="other">
+  <meta name="robots" content="noindex">
+  <title>Review your order | Revalue</title>
+  <link rel="icon" href="../assets/images/home-logo.webp">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;display=swap">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=<?= filemtime(__DIR__ . '/../assets/css/styles.css') ?>">
+  <link rel="stylesheet" href="../assets/css/checkout.css?v=<?= filemtime(__DIR__ . '/../assets/css/checkout.css') ?>">
+  <?php require __DIR__ . '/../partials/store-history.php'; ?>
+  <link rel="stylesheet" href="../assets/css/links.css">
 </head>
 <body>
-<!-- Keep the PHP part the same as before, just ensure the CSS classes match -->
-<div class="checkout-section">
-  <div class="checkout-container">
-    <div class="checkout-header">
-      <div class="header-content">
-        <h1 class="checkout-title">Review Your Order</h1>
-        <p class="checkout-subtitle">Please confirm your items and total before placing the order.</p>
-      </div>
-      <div class="progress-indicator">
-        <div class="progress-step">
-          <span class="step-number">1</span>
-          <span class="step-label">Cart</span>
-        </div>
-        <div class="progress-step active">
-          <span class="step-number">2</span>
-          <span class="step-label">Review</span>
-        </div>
-        <div class="progress-step">
-          <span class="step-number">3</span>
-          <span class="step-label">Complete</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="checkout-layout">
-      <!-- Order Summary -->
-      <div class="order-summary">
-        <div class="summary-header">
-          <h3>Order Summary</h3>
-          <span class="items-count"><?= count($selectedItems) ?> item<?= count($selectedItems) !== 1 ? 's' : '' ?></span>
-        </div>
-
-        <div class="cart-items">
-          <?php foreach ($selectedItems as $item): ?>
-            <div class="cart-item">
-              <div class="item-image">
-                <img src="<?= htmlspecialchars($item['image']) ?>" alt="<?= htmlspecialchars($item['name']) ?>" class="product-thumb">
-              </div>
-              <div class="item-details">
-                <h4 class="item-name"><?= htmlspecialchars($item['name']) ?></h4>
-                <div class="item-meta">
-                  <span class="item-size">Size: <?= htmlspecialchars($item['size']) ?></span>
-                  
-                </div>
-                <div class="item-price">₱<?= number_format($item['price'], 2) ?></div>
-              </div>
-              <div class="item-total">
-                ₱<?= number_format($item['price'] * $item['quantity'], 2) ?>
-              </div>
-            </div>
-          <?php endforeach; ?>
-        </div>
-
-        <div class="order-totals">
-          <div class="total-row">
-            <span>Subtotal</span>
-            <span>₱<?= number_format($grandTotal, 2) ?></span>
-          </div>
-          <div class="total-row">
-            <span>Shipping</span>
-            <span>Free</span>
-          </div>
-          <div class="total-row final">
-            <span>Total</span>
-            <span class="grand-total">₱<?= number_format($grandTotal, 2) ?></span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Checkout Form -->
-      <div class="checkout-form-container">
-        <?php if ($errorMessage !== ''): ?>
-          <p role="alert"><?= htmlspecialchars($errorMessage) ?></p>
-        <?php endif; ?>
-        <form method="POST" id="checkout-form" class="checkout-form" enctype="multipart/form-data">
-          <input type="hidden" name="checkout_token" value="<?= htmlspecialchars($token) ?>">
-          <div class="form-section">
-            <h4 class="section-title">Shipping Address</h4>
-            <div class="select-wrapper">
-             
-              <select name="shipping_address" id="shipping_address" class="styled-select" required>
-                <?php foreach ($userAddresses as $address): ?>
-                  <option value="<?= htmlspecialchars($address) ?>" <?= $address === $shippingAddress ? 'selected' : '' ?>>
-                    <?= htmlspecialchars($address) ?>
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-section">
-            <h4 class="section-title">Payment Method</h4>
-            <div class="payment-options">
-              <label class="payment-option <?= $selectedPayment !== 'GCash' ? 'selected' : '' ?>">
-                <input type="radio" name="payment_method" value="Cash on Delivery" <?= $selectedPayment !== 'GCash' ? 'checked' : '' ?>>
-                <div class="payment-content">
-                  <span class="payment-icon">💵</span>
-                  <div class="payment-info">
-                    <span class="payment-name">Cash on Delivery</span>
-                    <span class="payment-desc">Pay when you receive your order</span>
-                  </div>
-                </div>
-              </label>
-              <label class="payment-option <?= $selectedPayment === 'GCash' ? 'selected' : '' ?>">
-                <input type="radio" name="payment_method" value="GCash" <?= $selectedPayment === 'GCash' ? 'checked' : '' ?>>
-                <div class="payment-content">
-                  <span class="payment-icon">📱</span>
-                  <div class="payment-info">
-                    <span class="payment-name">GCash (Online Payment)</span>
-                    <span class="payment-desc">Pay via GCash and upload your receipt</span>
-                  </div>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          <div class="order-security">
-            <div class="security-features">
-              <div class="security-item">
-                <span class="security-icon">🔒</span>
-                <span>Secure checkout</span>
-              </div>
-              <div class="security-item">
-                <span class="security-icon">🚚</span>
-                <span>Free delivery</span>
-              </div>
-              <div class="security-item">
-                <span class="security-icon">↩️</span>
-                <span>Easy returns</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="form-actions">
-            <button type="submit" name="confirm_order" class="btn-place-order">
-              <span class="btn-text">Confirm Order</span>
-             
-            </button>
-            <a href="../account/userDashboard.php" class="btn-back">Cancel Order</a>
-          </div>
-        </form>
-      </div>
-    </div>
+<a href="#main" class="skip-link">Skip to checkout</a>
+<header class="site-header">
+  <div class="wrap review-bar">
+    <a class="brand" href="../index.php" aria-label="Revalue home">
+      <img src="../assets/images/home-logo.webp" width="44" height="44" alt="">
+      <span>RE-VALUE.PH</span>
+    </a>
+    <a class="back-link" href="../account/userDashboard.php?section=cart"><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#arrow-left"/></svg> Back to cart</a>
   </div>
-</div>
+</header>
 
-<!-- Lightweight Confirmation Modal (scoped to this page) -->
-<div id="cr-confirm-overlay" class="cr-confirm-overlay" aria-hidden="true" style="display:none;">
-  <div class="cr-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="cr-confirm-title">
-    <div class="cr-confirm-header">
-      <h3 id="cr-confirm-title" class="cr-confirm-title">Place Order</h3>
-      <button type="button" class="cr-confirm-close" aria-label="Close">&times;</button>
+<main id="main" class="wrap" tabindex="-1">
+  <div class="review-heading">
+    <div>
+      <p class="section-label">Checkout</p>
+      <h1 class="section-title">Review your order</h1>
     </div>
-    <div class="cr-confirm-body">
-      <p class="cr-confirm-message">Are you sure you want to place this order?</p>
-    </div>
-    <div class="cr-confirm-actions">
-      <button type="button" class="cr-confirm-btn cr-confirm-cancel">Cancel</button>
-      <button type="button" class="cr-confirm-btn cr-confirm-confirm">Confirm</button>
-    </div>
+    <ol class="steps" aria-label="Checkout progress">
+      <li><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#shopping-cart"/></svg>Cart</li>
+      <li aria-current="step"><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#clipboard-check"/></svg>Review</li>
+      <li><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#package-check"/></svg>Complete</li>
+    </ol>
   </div>
-</div>
+  <div class="review-layout">
+    <section aria-labelledby="summary-title">
+      <div class="summary-heading">
+        <h2 id="summary-title"><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#shopping-bag"/></svg>Order summary</h2>
+        <span><?= count($selectedItems) ?> item<?= count($selectedItems) !== 1 ? 's' : '' ?></span>
+      </div>
+      <ul class="review-items">
+        <?php foreach ($selectedItems as $item): ?>
+          <li>
+            <img src="<?= htmlspecialchars(storedImageUrl($item['image'])) ?>" alt="">
+            <div>
+              <h3><?= htmlspecialchars($item['name']) ?></h3>
+              <p>Size <?= htmlspecialchars($item['size']) ?></p>
+              <?php if ($item['condition_grade']): ?>
+                <p>Condition · <?= htmlspecialchars($item['condition_grade']) ?></p>
+              <?php endif; ?>
+              <?php if ($item['wear_notes'] !== null): ?>
+                <p>Wear · <?= htmlspecialchars($item['wear_notes']) ?></p>
+              <?php endif; ?>
+              <?php if ($fit = measuredFit($item)): ?>
+                <p>Laid flat · <?= implode(' · ', array_map(fn($label, $value) => "$label $value", array_keys($fit), $fit)) ?></p>
+              <?php endif; ?>
+            </div>
+            <strong>₱<?= number_format($item['price'] * $item['quantity'], 2) ?></strong>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+      <dl class="costs">
+        <div><dt>Subtotal</dt><dd>₱<?= number_format($grandTotal, 2) ?></dd></div>
+        <div><dt>Shipping</dt><dd><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#truck"/></svg>Free</dd></div>
+      </dl>
+    </section>
 
-<!-- GCash Payment Modal -->
-<div id="gcash-overlay" class="cr-confirm-overlay" aria-hidden="true" style="display:none;">
-  <div class="cr-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gcash-title">
-    <div class="cr-confirm-header">
-      <h3 id="gcash-title" class="cr-confirm-title">GCash Payment</h3>
-      <button type="button" class="cr-confirm-close gcash-close" aria-label="Close">&times;</button>
-    </div>
-    <div class="cr-confirm-body">
-      <p class="cr-confirm-message">Scan the QR code below to pay via GCash, then upload a screenshot or photo of your payment receipt.</p>
-      <div style="text-align:center; margin: 16px 0;">
-        <img src="../uploads/gcash.jpg" alt="GCash QR Code" style="max-width:320px; width:100%; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.15);">
-      </div>
-      <div style="margin-top: 10px;">
-        <label for="gcash_receipt" style="display:block; font-weight:600; margin-bottom:6px;">Upload GCash Receipt <span style="color:#dc2626;">*</span></label>
-        <input type="file" id="gcash_receipt" name="gcash_receipt" accept="image/*" form="checkout-form"
-               style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid #e5e7eb; font-size:0.9rem;">
-        <small id="gcash-error" style="color:#dc2626; display:none; margin-top:4px;">Receipt is required to continue.</small>
-      </div>
-    </div>
-    <div class="cr-confirm-actions">
-      <button type="button" class="cr-confirm-btn cr-confirm-cancel gcash-cancel">Cancel</button>
-      <button type="button" class="cr-confirm-btn cr-confirm-confirm gcash-confirm">Confirm Payment</button>
-    </div>
+    <form method="POST" id="checkout-form" enctype="multipart/form-data">
+      <input type="hidden" name="checkout_token" value="<?= htmlspecialchars($token) ?>">
+      <fieldset>
+        <legend><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#map-pin"/></svg>Shipping address</legend>
+        <?php foreach (array_values($userAddresses) as $index => $address): ?>
+          <?php if (count($userAddresses) === 1): ?>
+            <input type="hidden" name="shipping_address" value="<?= htmlspecialchars($address) ?>">
+            <p class="address"><?= htmlspecialchars($address) ?></p>
+          <?php else: ?>
+            <label class="choice">
+              <input type="radio" name="shipping_address" value="<?= htmlspecialchars($address) ?>" <?= $index === 0 ? 'checked' : '' ?> required>
+              <span><?= htmlspecialchars($address) ?></span>
+            </label>
+          <?php endif; ?>
+        <?php endforeach; ?>
+      </fieldset>
+      <fieldset>
+        <legend><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#wallet"/></svg>Payment method</legend>
+        <label class="choice">
+          <input type="radio" name="payment_method" value="Cash on Delivery" <?= $selectedPayment !== 'GCash' ? 'checked' : '' ?>>
+          <svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#banknote"/></svg>
+          <span>Cash on delivery<small><?= $demo ? 'Simulated delivery only' : 'Pay when your order arrives' ?></small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="payment_method" value="GCash" <?= $selectedPayment === 'GCash' ? 'checked' : '' ?>>
+          <svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#smartphone"/></svg>
+          <span>GCash<small><?= $demo ? 'Simulated payment. No receipt needed.' : 'Scan the QR code and upload your receipt' ?></small></span>
+        </label>
+      </fieldset>
+      <div class="review-total">Total <strong>₱<?= number_format($grandTotal, 2) ?></strong></div>
+      <?php if ($demo): ?>
+        <p class="demo-note"><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#info"/></svg>Demo only. No payment or shipment.</p>
+      <?php endif; ?>
+      <button type="submit" name="confirm_order" class="btn btn--primary">
+        <?= $demo ? 'Place demo order' : 'Place order' ?> <svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#arrow-right"/></svg>
+      </button>
+    </form>
   </div>
-</div>
+</main>
 
-<style>
-  
-  .cr-confirm-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.5); z-index: 9999; padding: 16px; }
-  .cr-confirm-overlay.show { display: flex; }
-  .cr-confirm-dialog { background: #fff; color: #111; border-radius: 12px; width: min(420px, 100%); box-shadow: 0 20px 50px rgba(0,0,0,.25); overflow: hidden; }
-  .cr-confirm-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid #eee; }
-  .cr-confirm-title { margin: 0; font-size: 1.1rem; font-weight: 700; }
-  .cr-confirm-close { background: transparent; border: none; font-size: 22px; line-height: 1; cursor: pointer; color: #666; border-radius: 6px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; }
-  .cr-confirm-close:hover { background: #f3f4f6; color: #111; }
-  .cr-confirm-body { padding: 18px 18px 18px 18px; color: #374151; }
-  .cr-confirm-actions { display: flex; gap: 10px; justify-content: flex-end; padding: 0 18px 16px; }
-  .cr-confirm-btn { min-width: 110px; padding: 10px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; border: 1px solid transparent; }
-  .cr-confirm-cancel { background: #fff; color: #374151; border-color: #e5e7eb; }
-  .cr-confirm-cancel:hover { background: #f3f4f6; }
-  .cr-confirm-confirm { background: #28a745; color: #fff; }
-  .cr-confirm-confirm:hover { filter: brightness(0.95); }
-</style>
+<dialog id="confirmation" aria-labelledby="confirmation-title">
+  <h2 id="confirmation-title"><?= $demo ? 'Place demo order?' : 'Place order?' ?></h2>
+  <p><?= $demo ? 'This demo order won’t be charged or shipped.' : 'Confirm your order for ₱' . number_format($grandTotal, 2) . '.' ?></p>
+  <div class="dialog-actions">
+    <button type="button" class="btn btn--secondary" data-cancel>Cancel</button>
+    <button type="button" class="btn btn--primary" data-confirm>Confirm order</button>
+  </div>
+</dialog>
 
-<style>
- 
-  .cr-confirm-overlay { opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
-  .cr-confirm-overlay.show { opacity: 1; pointer-events: auto; }
-
-  .cr-confirm-dialog { 
-    transform: translateY(10px) scale(0.985); 
-    opacity: 0; 
-    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, box-shadow 220ms ease; 
-  }
-  .cr-confirm-overlay.show .cr-confirm-dialog { transform: translateY(0) scale(1); opacity: 1; }
-
-  .cr-confirm-close { transition: background-color 160ms ease, color 160ms ease, transform 160ms ease; }
-  .cr-confirm-close:hover { transform: translateY(-1px); }
-
-  .cr-confirm-btn { transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease; }
-  .cr-confirm-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(59,130,246,.25); }
-  .cr-confirm-cancel:hover { transform: translateY(-1px); }
-  .cr-confirm-confirm { box-shadow: 0 10px 22px rgba(40,167,69,0.18); }
-  .cr-confirm-confirm:hover { transform: translateY(-1px); filter: brightness(0.97); }
-
-  @media (prefers-reduced-motion: reduce) {
-    .cr-confirm-overlay, .cr-confirm-dialog, .cr-confirm-btn, .cr-confirm-close { transition: none !important; }
-    .cr-confirm-dialog { transform: none !important; opacity: 1 !important; }
-  }
-</style>
+<?php if (!$demo): ?>
+<dialog id="gcash-overlay" aria-labelledby="gcash-title">
+  <h2 id="gcash-title">Pay with GCash</h2>
+  <p>Scan the QR code to pay ₱<?= number_format($grandTotal, 2) ?>, then upload a photo or screenshot of your receipt.</p>
+  <img src="../uploads/gcash.jpg" alt="GCash payment QR code">
+  <label for="gcash_receipt">GCash receipt</label>
+  <input type="file" id="gcash_receipt" name="gcash_receipt" accept="image/*" form="checkout-form" aria-describedby="gcash-error">
+  <small id="gcash-error" role="alert" hidden>Upload a receipt to continue.</small>
+  <div class="dialog-actions">
+    <button type="button" class="btn btn--secondary" data-cancel>Cancel</button>
+    <button type="button" class="btn btn--primary" data-confirm>Confirm payment</button>
+  </div>
+</dialog>
+<?php endif; ?>
 
 <script>
-  // Intercept submit to show confirmation modal
-  (function() {
-    const form = document.querySelector('.checkout-form');
-    const overlay = document.getElementById('cr-confirm-overlay');
-    const gcashOverlay = document.getElementById('gcash-overlay');
-    const btnConfirm = overlay ? overlay.querySelector('.cr-confirm-confirm') : null;
-    const btnCancel = overlay ? overlay.querySelector('.cr-confirm-cancel') : null;
-    const btnClose = overlay ? overlay.querySelector('.cr-confirm-close') : null;
+  const form = document.getElementById('checkout-form');
+  const confirmation = document.getElementById('confirmation');
+  const gcash = document.getElementById('gcash-overlay');
+  const receipt = document.getElementById('gcash_receipt');
+  const error = document.getElementById('gcash-error');
+  let confirmed = false;
 
-    const gcashConfirm = gcashOverlay ? gcashOverlay.querySelector('.gcash-confirm') : null;
-    const gcashCancel  = gcashOverlay ? gcashOverlay.querySelector('.gcash-cancel') : null;
-    const gcashClose   = gcashOverlay ? gcashOverlay.querySelector('.gcash-close') : null;
-    const gcashInput   = gcashOverlay ? gcashOverlay.querySelector('#gcash_receipt') : null;
-    const gcashError   = gcashOverlay ? gcashOverlay.querySelector('#gcash-error') : null;
-
-    if (!form || !overlay) return;
-
-    // Toggle selected class for payment options
-    const paymentRadios = form.querySelectorAll('input[name="payment_method"]');
-    paymentRadios.forEach(radio => {
-      radio.addEventListener('change', () => {
-        document.querySelectorAll('.payment-option').forEach(label => {
-          label.classList.remove('selected');
-        });
-        if (radio.closest('.payment-option')) {
-          radio.closest('.payment-option').classList.add('selected');
-        }
-      });
-    });
-
-    function getSelectedPayment() {
-      const checked = form.querySelector('input[name="payment_method"]:checked');
-      return checked ? checked.value : 'Cash on Delivery';
+  form.addEventListener('submit', event => {
+    if (confirmed) return;
+    event.preventDefault();
+    if (gcash && form.elements.payment_method.value === 'GCash') {
+      error.hidden = true;
+      gcash.showModal();
+    } else {
+      confirmation.showModal();
     }
+  });
 
-    function openConfirm() {
-      overlay.classList.add('show');
-      overlay.style.display = 'flex';
-      document.body.style.overflow = 'hidden';
-      setTimeout(() => btnConfirm && btnConfirm.focus(), 50);
-    }
-    function closeConfirm() {
-      overlay.classList.remove('show');
-      overlay.style.display = 'none';
-      document.body.style.overflow = '';
-    }
-
-    form.addEventListener('submit', function(e) {
-      // If already confirmed once, allow submit
-      if (form.dataset.confirmed === 'true') return;
-      e.preventDefault();
-
-      const paymentMethod = getSelectedPayment();
-      if (paymentMethod === 'GCash' && gcashOverlay) {
-        // Show GCash modal first
-        gcashOverlay.classList.add('show');
-        gcashOverlay.style.display = 'flex';
-        document.body.style.overflow = 'hidden';
-        if (gcashError) {
-          gcashError.style.display = 'none';
-        }
+  receipt?.addEventListener('change', () => { error.hidden = true; });
+  document.querySelectorAll('dialog').forEach(dialog => {
+    dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+    dialog.querySelector('[data-confirm]').addEventListener('click', () => {
+      if (dialog === gcash && !receipt.files.length) {
+        error.hidden = false;
+        receipt.focus();
         return;
       }
-
-      openConfirm();
+      if (receipt && dialog !== gcash) receipt.value = '';
+      dialog.close();
+      confirmed = true;
+      form.requestSubmit(form.elements.confirm_order);
+      confirmed = false;
     });
-
-    // Confirm action -> submit form for real
-    btnConfirm && btnConfirm.addEventListener('click', function() {
-      form.dataset.confirmed = 'true';
-      // Ensure PHP sees the submit button value when submitting programmatically
-      var hidden = document.createElement('input');
-      hidden.type = 'hidden';
-      hidden.name = 'confirm_order';
-      hidden.value = '1';
-      form.appendChild(hidden);
-      closeConfirm();
-      form.submit();
-    });
-
-    // GCash confirm -> validate receipt then submit
-    gcashConfirm && gcashConfirm.addEventListener('click', function() {
-      if (!gcashInput || !gcashInput.files || gcashInput.files.length === 0) {
-        if (gcashError) {
-          gcashError.style.display = 'block';
-        }
-        return;
-      }
-
-      form.dataset.confirmed = 'true';
-      var hidden = document.createElement('input');
-      hidden.type = 'hidden';
-      hidden.name = 'confirm_order';
-      hidden.value = '1';
-      form.appendChild(hidden);
-
-      // Close GCash modal and submit
-      gcashOverlay.classList.remove('show');
-      gcashOverlay.style.display = 'none';
-      document.body.style.overflow = '';
-      form.submit();
-    });
-
-    // Cancel/Close handlers
-    btnCancel && btnCancel.addEventListener('click', closeConfirm);
-    btnClose && btnClose.addEventListener('click', closeConfirm);
-
-    // GCash cancel/close handlers
-    function closeGcash() {
-      if (!gcashOverlay) return;
-      gcashOverlay.classList.remove('show');
-      gcashOverlay.style.display = 'none';
-      document.body.style.overflow = '';
-    }
-    gcashCancel && gcashCancel.addEventListener('click', closeGcash);
-    gcashClose && gcashClose.addEventListener('click', closeGcash);
-
-    // Close when clicking outside dialogs
-    overlay.addEventListener('click', function(e) {
-      if (e.target === overlay) closeConfirm();
-    });
-    gcashOverlay && gcashOverlay.addEventListener('click', function(e) {
-      if (e.target === gcashOverlay) closeGcash();
-    });
-
-    // Close on Escape
-    document.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape' && overlay.classList.contains('show')) closeConfirm();
-      if (e.key === 'Escape' && gcashOverlay && gcashOverlay.classList.contains('show')) closeGcash();
-    });
-  })();
+  });
 </script>
-
-
 </body>
 </html>

@@ -69,7 +69,7 @@ h1 { font: 400 clamp(2.45rem,5vw,4.25rem)/1.1 Anton,Impact,sans-serif; text-tran
 .card-title { display: flex; align-items: center; justify-content: space-between; flex-direction: row; width: 100%; }
 .card-title h2 { font: 700 1.25rem system-ui; margin: 0; letter-spacing: -.02em; }
 .view-orders { min-height: 44px; color: var(--primary); font-size: .875rem; font-weight: 700; text-decoration: none; padding-block: .75rem; }
-.view-orders:hover { text-decoration: underline; text-underline-offset: 4px; }
+.view-orders:hover { background-color: var(--muted); }
 .table-container { margin: 0; overflow: auto; }
 .modern-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .modern-table thead,.modern-table th { background: var(--muted); color: var(--primary-dark); }
@@ -89,7 +89,8 @@ h1 { font: 400 clamp(2.45rem,5vw,4.25rem)/1.1 Anton,Impact,sans-serif; text-tran
 .filters > * { padding: .75rem; border: 1px solid #a39b8a; border-radius: 10px; background: var(--card); min-width: 0; }
 .filters input { flex: 1; }
 .btn-cancel-order,.payment-proof-link { min-height: 44px; background: none; border: none; color: var(--error); font-weight: 650; }
-.payment-proof-link { color: var(--primary); text-decoration: underline; }
+.payment-proof-link { color: var(--primary); font-weight: 700; }
+.payment-proof-link::after { content: " ↗"; }
 .product-item { display: flex; align-items: center; gap: .5rem; }
 .product-item img { width: 48px; height: 48px; object-fit: contain; }
 #orders .modern-table :is(th,td) { padding: .7rem; }
@@ -168,3 +169,29 @@ h1 { font: 400 clamp(2.45rem,5vw,4.25rem)/1.1 Anton,Impact,sans-serif; text-tran
   .stat-info { flex-direction: row-reverse; justify-content: space-between; align-items: center; }
   .stat-label { min-height: 0; }
 }
+
+.mode-link {
+  display: inline-block;
+  margin-left: .5rem;
+  padding: .25rem .6rem;
+  border-radius: 1rem;
+  background: var(--muted);
+  color: var(--primary-dark);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.mode-settings, #live-confirm {
+  max-width: 38rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+}
+.mode-settings p { margin: .75rem 0 1.25rem; }
+#live-confirm {
+  margin: auto;
+  width: min(28rem, 92vw);
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+#live-confirm::backdrop { background: #152d2180; }
+#live-confirm button { margin: .25rem .35rem .25rem 0; }

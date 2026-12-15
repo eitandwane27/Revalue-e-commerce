@@ -17,7 +17,15 @@ CREATE TABLE `inventory` (
   `image` varchar(255) NOT NULL,
   `category` varchar(255) NOT NULL,
   `size` varchar(3) NOT NULL,
-  `price` int(12) NOT NULL
+  `price` int(12) NOT NULL,
+  condition_grade varchar(12) DEFAULT NULL,
+  wear_notes varchar(500) DEFAULT NULL,
+  chest_width decimal(4,1) DEFAULT NULL,
+  back_length decimal(4,1) DEFAULT NULL,
+  sleeve_length decimal(4,1) DEFAULT NULL,
+  waist_width decimal(4,1) DEFAULT NULL,
+  rise decimal(4,1) DEFAULT NULL,
+  inseam decimal(4,1) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE `messages` (
@@ -150,3 +158,12 @@ INSERT INTO `inventory` (`id`, `name`, `image`, `category`, `size`, `price`) VAL
 (129, 'Cavempt portrait print', 'uploads/1763381298_466896888_17991823895718176_6324796329203580808_n (1).jpg', 'modern', 'XL', 299),
 (130, 'Horror Movie Poster', 'uploads/1763381350_466730130_17991824051718176_724116604996009720_n.jpg', 'modern', 'M', 299),
 (131, 'Fendi Box Logo', 'uploads/1763381480_466914480_17991822077718176_7326504328740451812_n.jpg', 'jackets', 'XL', 599);
+
+CREATE TABLE IF NOT EXISTS store_settings (
+  id tinyint unsigned NOT NULL PRIMARY KEY,
+  demo_mode tinyint unsigned NOT NULL DEFAULT 1,
+  revision int unsigned NOT NULL DEFAULT 1
+) ENGINE=InnoDB;
+
+INSERT INTO store_settings (id, demo_mode, revision)
+VALUES (1, 1, 1) ON DUPLICATE KEY UPDATE id = 1;

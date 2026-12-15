@@ -1,0 +1,41 @@
+/* Keep inline links distinct by weight and shape, even without hover. */
+a[href], .auth-switch { text-decoration: none; }
+html[data-motion] body :is(a.m-link, a.link, p a:not([class]), .footer ul a, .footer a.link) {
+  background-image: none;
+  padding-bottom: 0;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+body :is(.piece-contact, .reader-body p a, .legal-layout p a, .terms-label a, .fp-card a, .forgot-password a, .auth-switch, .dashboard-page [role=alert] a) {
+  font-weight: 700;
+  color: #234d37;
+  border-radius: .25rem;
+  background-color: #d9ecdc;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+body :is(.piece-contact, .reader-body p a, .legal-layout p a, .terms-label a, .fp-card a, .forgot-password a, .auth-switch):hover {
+  background-color: #bde1c9;
+}
+.site-footer :is(a, button):is(:hover, :focus-visible) { color: #a6e7c4; }
+.site-footer a span, .section-link span, .piece-link span { display: inline-block; }
+.mobile-nav__panel a:is(:hover, :focus-visible, [aria-current=page]) {
+  background-color: #e1efe2;
+  color: #234d37;
+  border-radius: .375rem;
+}
+.product-card:has(.piece-link) { position: relative; }
+.piece-link { color: inherit; }
+.piece-link span { color: var(--green); font-weight: 500; margin-left: .2em; }
+.piece-link::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.product-card:has(.piece-link:focus-visible) { outline: 3px solid var(--green); outline-offset: -3px; }
+a:focus-visible, .auth-switch:focus-visible { outline: 2px solid var(--green, #235038); outline-offset: 3px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .product-card:has(.piece-link) { transition: translate 160ms ease-out, border-color 160ms ease; }
+  .product-card:has(.piece-link:hover) { translate: 0 -2px; border-color: var(--accent); }
+  .piece-link span, .site-footer a span, .section-link span { transition: transform 150ms ease-out; }
+  :is(.piece-link, .site-footer a, .section-link):hover span { transform: translate(2px, -2px); }
+  .site-footer a, .piece-contact { transition: color 150ms ease, background-color 150ms ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion] body a[href] { transition: none; }
+}

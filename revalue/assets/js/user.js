@@ -9,6 +9,14 @@ document.addEventListener("keydown", event => {
   }
 });
 
+const accountToggle = document.querySelector(".account-toggle");
+if (accountToggle) {
+  accountToggle.hidden = false;
+  accountToggle.addEventListener("click", () => {
+    accountToggle.setAttribute("aria-expanded", accountToggle.getAttribute("aria-expanded") !== "true");
+  });
+}
+
 const cart = document.querySelector("#cartForm");
 if (cart) {
   const pesos = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
@@ -16,7 +24,7 @@ if (cart) {
     const selected = [...cart.querySelectorAll("input:checked")];
     const cents = selected.reduce((sum, item) => sum + Number(item.dataset.total), 0);
     cart.querySelector("output").value = pesos.format(cents / 100);
-    cart.querySelector("button").disabled = !selected.length;
+    cart.querySelector('button[name="review_checkout"]').disabled = !selected.length;
   }
   cart.addEventListener("change", updateTotal);
   window.addEventListener("pageshow", updateTotal);
@@ -32,7 +40,7 @@ if (dialog) {
   document.querySelectorAll("[data-receive]").forEach(button => {
     button.addEventListener("click", () => {
       form.elements.order_id.value = button.dataset.receive;
-      dialog.querySelector("h2").textContent = "Confirm delivery of order #" + button.dataset.receive;
+      dialog.querySelector("h2").textContent = "Confirm delivery of order #" + button.dataset.receive.slice(0, 13);
       dialog.showModal();
     });
   });
@@ -75,4 +83,18 @@ if (dialog) {
       error.hidden = false;
     });
   }
+}
+
+const deliveryDelay = Number(document.body.dataset.deliveryDelay);
+if (deliveryDelay > 0) {
+  const due = performance.timeOrigin + deliveryDelay * 1000;
+  function refreshDelivery() {
+    if (!document.hidden && !dialog?.open && Date.now() >= due) {
+      location.replace(location.origin + location.pathname + location.search);
+    }
+  }
+  window.setTimeout(refreshDelivery, Math.max(0, Math.ceil(due - Date.now())) + 50);
+  document.addEventListener("visibilitychange", refreshDelivery);
+  window.addEventListener("pageshow", event => { if (!event.persisted) refreshDelivery(); });
+  dialog?.addEventListener("close", refreshDelivery);
 }

@@ -111,3 +111,10 @@ document.addEventListener("keydown", event => {
     menu.focus();
   }
 });
+
+const liveConfirm = document.getElementById("live-confirm");
+if (liveConfirm) {
+  document.getElementById("enable-live").addEventListener("click", () => liveConfirm.showModal());
+  liveConfirm.querySelector('button[type="button"]').addEventListener("click", () => liveConfirm.close());
+  window.addEventListener("hashchange", () => liveConfirm.close());
+}

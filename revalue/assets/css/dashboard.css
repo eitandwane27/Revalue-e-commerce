@@ -25,6 +25,7 @@ button:disabled { opacity: .55; cursor: default; }
 }
 .identity { padding-bottom: 1.25rem; font-size: 1.125rem; }
 .identity strong { min-width: 0; }
+.account-toggle { display: none; }
 .dashboard-logout button {
   width: 100%;
   min-height: 3rem;
@@ -100,7 +101,27 @@ article:target { border-color: var(--green); }
 .item img { width: 4.5rem; height: 5rem; }
 .selection { cursor: pointer; flex: 1; }
 .selection input { accent-color: var(--green); width: 1.3rem; height: 1.3rem; margin: 0; flex: none; }
-.remove { display: block; color: #852d23; min-height: 44px; padding: .625rem 0; background: none; border: none; text-decoration: underline; font-size: .875rem; }
+.remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  min-height: 44px;
+  padding: .5rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: #852d23;
+  font-size: .875rem;
+}
+.remove .shop-icon { width: 1rem; }
+.remove:is(:hover, :focus-visible) { background: #fcebe6; }
+.back:hover { background: var(--surface); }
+@media (prefers-reduced-motion: no-preference) {
+  .remove, .back, .account-nav a { transition: background-color .2s ease, transform .2s ease; }
+  .remove:active { transform: scale(.96); }
+  .back:hover { transform: translateX(-3px); }
+}
 .total { font-size: 1.125rem; font-weight: 700; }
 .panel > .btn { margin-top: 1.25rem; }
 .actions { justify-content: flex-end; flex-wrap: wrap; }
@@ -117,19 +138,55 @@ article:target { border-color: var(--green); }
   font: 1rem/1.5 var(--text);
   color: var(--ink);
   background: white;
+  caret-color: var(--green);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .form-input, dialog :is(input, textarea) {
+    transition: border-color .16s ease, box-shadow .16s ease;
+  }
+}
+:is(.form-input, dialog input, dialog textarea):focus {
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green), 0 0 0 3px #7bc7a32e;
+  /* Keep a visible edge when forced colors suppress shadows. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 dialog { width: min(30rem, 92vw); color: var(--ink); }
 dialog::backdrop { background: #152d2180; }
 
 @media (max-width: 59.99rem) {
   .account-link, .back { display: none; }
-  .dashboard { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-  .identity { padding-bottom: .75rem; }
+  .dashboard { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
+  .identity { padding-bottom: .875rem; border-bottom: 1px solid var(--line); gap: .75rem; font-size: 1rem; }
+  .account-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .75rem;
+    margin-left: auto;
+    min-height: 44px;
+    padding: 0 .875rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+    color: var(--green);
+    font-size: .9375rem;
+    font-weight: 700;
+  }
+  .account-toggle::after {
+    content: "";
+    width: .45rem;
+    height: .45rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+  .account-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+  .identity:has(.account-toggle:not([hidden])[aria-expanded="false"]) + .account-nav { display: none; }
   .initial { flex-basis: 2.25rem; height: 2.25rem; font-size: 1rem; }
-  .account-nav { display: flex; flex-wrap: wrap; padding-block: .5rem; }
-  .dashboard-logout { flex: auto; }
-  .dashboard-logout button { text-align: center; font-size: .875rem; padding-inline: .65rem; min-height: 44px; }
-  .account-nav a { justify-content: center; flex: auto; font-size: .875rem; padding: 0 .65rem; min-height: 44px; }
+  .account-nav { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); padding-block: .75rem; border-top: 0; gap: .5rem; }
+  .dashboard-logout button { text-align: center; padding-inline: .25rem; }
+  .account-nav a { justify-content: center; text-align: center; padding: 0 .25rem; }
   .account-nav [aria-current]::after { content: none; }
 }
 @media (max-width: 42.49rem) {
@@ -148,9 +205,14 @@ dialog::backdrop { background: #152d2180; }
   tbody :is(th, td) { border: 0; padding: 0; }
   tbody a { min-height: 44px; gap: .5rem; }
   td:nth-child(3) { grid-area: 1 / 2; text-align: right; }
-  .item, .selection { gap: .5rem; font-size: .875rem; }
-  .item img { width: 2.75rem; height: 3.5rem; }
-  .selection small { font-size: .8125rem; }
+  #cartForm { padding: clamp(1rem, 5vw, 1.5rem); }
+  #cartForm .item { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding-top: 1.25rem; }
+  #cartForm .selection { gap: .75rem; line-height: 1.35; }
+  #cartForm .selection img { flex: none; width: clamp(4rem, 19vw, 5.5rem); height: auto; aspect-ratio: 4 / 5; object-fit: contain; background: white; }
+  #cartForm .selection small { margin-top: .375rem; font-size: .875rem; }
+  #cartForm .item > div { display: flex; align-items: center; justify-content: space-between; margin: 0 0 0 2.05rem; }
+  #cartForm .remove { margin-left: auto; }
+  #cartForm .total { margin-top: .5rem; padding-top: 1.25rem; }
   .actions { gap: .5rem; }
   .actions .btn { flex: 1; }
   .panel > .btn { width: 100%; }
@@ -159,7 +221,7 @@ dialog::backdrop { background: #152d2180; }
   .summary-copy { padding-inline: .75rem; }
   dd { font-size: .875rem; }
   dt { font-size: .625rem; }
-  .header-actions { gap: .125rem; }
+  .header-actions { gap: .5rem; }
   .header-actions .btn { padding-inline: .35rem; }
   .item { flex-wrap: wrap; }
   .selection { flex-basis: 100%; }

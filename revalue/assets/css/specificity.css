@@ -553,7 +553,7 @@ aside form button {
 
 .terms-link:hover {
   color: #3a1f0e;
-  text-decoration: underline;
+  background-color: #e8f4ed;
 }
 
 .terms-error {

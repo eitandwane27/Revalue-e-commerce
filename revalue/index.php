@@ -1,7 +1,8 @@
 <?php
-require_once __DIR__ . '/config/paths.php';
+header('Cache-Control: private, no-store');
+require_once __DIR__ . '/config/store_mode.php';
 
-function recentHomepageProducts(): ?array
+function recentHomepageProducts(?array &$mode): ?array
 {
     if (!extension_loaded('mysqli')) {
         return null;
@@ -11,7 +12,12 @@ function recentHomepageProducts(): ?array
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         require __DIR__ . '/config/db.php';
 
-        $result = $conn->query('SELECT name, category, image, price FROM inventory ORDER BY id DESC LIMIT 12');
+        try {
+            $mode = readStoreMode($conn);
+        } catch (StoreModeException $error) {
+            $mode = null;
+        }
+        $result = $conn->query('SELECT id, name, category, image, price FROM inventory ORDER BY id DESC LIMIT 12');
         $products = $result->fetch_all(MYSQLI_ASSOC);
         $result->free();
         $conn->close();
@@ -30,10 +36,14 @@ function homeEscape(?string $value): string
 
 function homepageAssetUrl(string $path): string
 {
-    return homeEscape(versionedAssetPath($path));
+    $file = __DIR__ . '/' . $path;
+    $version = is_file($file) ? hash_file('sha256', $file) : false;
+
+    return homeEscape($version === false ? $path : $path . '?v=' . substr($version, 0, 12));
 }
 
-$recentProducts = recentHomepageProducts();
+$mode = null;
+$recentProducts = recentHomepageProducts($mode);
 $isArchivePreview = $recentProducts === null;
 $products = $recentProducts ?? [
     ['name' => 'H&M Rap Tee', 'category' => 'Graphic tee', 'image' => 'assets/images/products/H&M Rap tee design.jpg'],
@@ -45,10 +55,9 @@ $products = $recentProducts ?? [
 ];
 
 $navigation = [
-    '#home' => 'Home',
     '#new' => 'New drops',
     '#collection' => 'Collections',
-    '#footer' => 'Contact',
+    'pages/story.html' => 'Our Story',
 ];
 
 $lookbook = [
@@ -86,9 +95,16 @@ $heroPoster = 'assets/images/lookbook/home-walkway.webp';
   <script type="module" src="assets/motion/motion.js"></script>
   <script type="module" src="assets/moments/moments.js"></script>
   <script defer src="<?= homepageAssetUrl('assets/js/carousel.js') ?>"></script>
+  <?php require __DIR__ . '/partials/store-history.php'; ?>
+  <link rel="stylesheet" href="assets/css/links.css">
 </head>
 <body id="home">
   <a href="#main" class="skip-link">Skip to content</a>
+  <?php if ($mode['demo'] ?? false): ?>
+    <?php require __DIR__ . '/partials/demo-banner.php'; ?>
+  <?php elseif (!$mode): ?>
+    <p class="demo-banner" role="alert">Checkout temporarily unavailable</p>
+  <?php endif; ?>
   <header class="site-header">
     <div class="wrap site-header__inner">
       <a class="brand" href="#home" aria-label="Revalue home">
@@ -108,9 +124,11 @@ $heroPoster = 'assets/images/lookbook/home-walkway.webp';
             <span class="visually-hidden">Main menu</span>
           </summary>
           <nav class="mobile-nav__panel" aria-label="Main navigation">
+            <a href="#home">Home <span aria-hidden="true">↗</span></a>
             <?php foreach ($navigation as $href => $label): ?>
               <a href="<?= homeEscape($href) ?>"><?= homeEscape($label) ?> <span aria-hidden="true">↗</span></a>
             <?php endforeach; ?>
+            <a href="#footer">Contact <span aria-hidden="true">↗</span></a>
           </nav>
         </details>
       </div>
@@ -118,7 +136,7 @@ $heroPoster = 'assets/images/lookbook/home-walkway.webp';
   </header>
 
   <main id="main" tabindex="-1">
-    <section class="hero" aria-labelledby="hero-title">
+    <section class="hero" aria-labelledby="hero-title" data-enter>
       <div class="wrap hero__inner">
         <div class="hero__frame" data-film>
           <div class="hero__media" aria-hidden="true">
@@ -182,7 +200,7 @@ $heroPoster = 'assets/images/lookbook/home-walkway.webp';
                 </div>
                 <div class="product-card__info">
                   <p class="product-card__category"><?= homeEscape($product['category']) ?></p>
-                  <h3><?= homeEscape($product['name']) ?></h3>
+                  <h3><a class="piece-link" href="store.php<?= isset($product['id']) ? '?item=' . (int)$product['id'] : '#products' ?>"><?= homeEscape($product['name']) ?><span aria-hidden="true"> ↗</span></a></h3>
                   <?php if (isset($product['price'])): ?>
                     <p class="product-card__price">₱<?= number_format((float) $product['price'], 2) ?></p>
                   <?php endif; ?>
@@ -258,6 +276,7 @@ $heroPoster = 'assets/images/lookbook/home-walkway.webp';
           <p class="site-footer__heading" id="footer-explore">Explore</p>
           <ul>
             <li><a class="m-link" href="store.php">Shop all pieces</a></li>
+            <li><a class="m-link" href="store.php#shopping-faq">Shopping FAQ</a></li>
             <li><a class="m-link" href="#collection">The archive</a></li>
             <li><a class="m-link" href="pages/story.html">Our story</a></li>
           </ul>

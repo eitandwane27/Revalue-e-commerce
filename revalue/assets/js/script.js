@@ -17,6 +17,7 @@ function closeModal() {
   overlay.style.display = "none";
   document.body.style.overflow = "";
   authTrigger?.focus();
+  document.dispatchEvent(new Event("account-closed"));
 }
 
 const confirmModalState = {
@@ -214,12 +215,26 @@ function closeCartModal() {
   }
 }
 
+const revision = Number(document.body.dataset.revision);
+function cartParams(fields) {
+  return new URLSearchParams({ ...fields, revision, csrf_token: document.body.dataset.csrf });
+}
+
+async function cartResponse(response) {
+  const data = await response.json();
+  if (data.reload || (data.success && data.revision !== revision)) {
+    window.location.replace(window.location.href);
+    throw new DOMException("Cart changed", "AbortError");
+  }
+  return data;
+}
+
 let cartVersion = 0;
 async function updateCartCount() {
   const version = ++cartVersion;
   try {
     const response = await fetch("cart/cart.php?action=get_cart");
-    const cart = await response.json();
+    const cart = await cartResponse(response);
     if (!cart.success || version !== cartVersion) return;
     const ids = new Set(cart.items.map(item => String(item.product_id)));
     const badge = document.querySelector(".cart-badge");
@@ -246,7 +261,7 @@ function setCheckoutEnabled(enabled, isLoading = false) {
   if (!checkoutBtn) return;
 
   checkoutBtn.disabled = !enabled;
-  checkoutBtn.textContent = isLoading ? "Updating cart…" : "Proceed to checkout";
+  checkoutBtn.querySelector("span").textContent = isLoading ? "Updating cart…" : "Proceed to checkout";
 }
 
 let cartRequest;
@@ -259,7 +274,7 @@ async function loadCartItems() {
   cartItems.innerHTML = '<div class="cart-loading">Loading cart…</div>';
   try {
     const response = await fetch("cart/get_cart.php", { signal: cartRequest.signal });
-    const data = await response.json();
+    const data = await cartResponse(response);
     if (!data.success) throw new Error();
     displayCartItems(data.items, data.total);
   } catch (error) {
@@ -270,6 +285,8 @@ async function loadCartItems() {
   }
 }
 
+const cartCurrency = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
+
 function displayCartItems(items, total) {
   const cartItems = document.getElementById("cart-items");
   const cartTotal = document.getElementById("cart-total");
@@ -277,7 +294,7 @@ function displayCartItems(items, total) {
   if (items.length === 0) {
     cartItems.innerHTML =
       '<div class="cart-empty"><p>Your cart is empty.</p></div>';
-    cartTotal.textContent = "0";
+    cartTotal.textContent = cartCurrency.format(0);
     setCheckoutEnabled(false);
     return;
   }
@@ -289,21 +306,22 @@ function displayCartItems(items, total) {
     row.innerHTML = `
       <img class="cart-item-image" alt="">
       <div class="cart-item-details">
-        <h4></h4>
+        <h3></h3>
         <p class="cart-item-size"></p>
-        <p>Price: ₱<strong></strong></p>
       </div>
       <div class="cart-item-actions">
-        <button type="button" class="btn-remove">Remove</button>
+        <strong></strong>
+        <button type="button" class="btn-remove"><svg class="shop-icon" aria-hidden="true"><use href="assets/icons/checkout.svg#trash-2"/></svg>Remove</button>
       </div>`;
     row.querySelector("img").src = item.image;
-    row.querySelector("h4").textContent = item.name;
+    row.querySelector("h3").textContent = item.name;
     row.querySelector(".cart-item-size").textContent = "Size: " + item.size;
-    row.querySelector("strong").textContent = Number(item.price).toFixed(2);
+    row.querySelector("strong").textContent = cartCurrency.format(item.price);
+    row.querySelector("button").setAttribute("aria-label", "Remove " + item.name);
     row.querySelector("button").addEventListener("click", () => removeFromCart(item));
     cartItems.append(row);
   }
-  cartTotal.textContent = total.toFixed(2);
+  cartTotal.textContent = cartCurrency.format(total);
   setCheckoutEnabled(true);
 }
 
@@ -327,9 +345,9 @@ function executeCartRemoval(item) {
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
     },
-    body: `cart_id=${item.cart_id}`,
+    body: cartParams({ cart_id: item.cart_id }),
   })
-    .then((response) => response.json())
+    .then(cartResponse)
     .then((data) => {
       if (data.success) {
         showToast("success", "Removed from cart", item.name);
@@ -349,7 +367,7 @@ function executeCartRemoval(item) {
 }
 
 function proceedToCheckout() {
-  window.location.assign("orders/checkout_review.php");
+  window.location.assign("orders/checkout_review.php?revision=" + revision);
 }
 
 // Close cart modal when clicking outside
@@ -390,64 +408,38 @@ document.addEventListener("keydown", function (e) {
   }
 });
 
-// Helper to reset button
-function resetButton(button, text = "Add to cart") {
-  button.disabled = false;
-  button.textContent = text;
-  delete button.dataset.pending;
-}
-
-// Add to cart function using AJAX
+// The preview may open or close while the cart request is in flight.
 function addToCart(productId, buttonElement) {
-  // Disable button during request
-  buttonElement.disabled = true;
-  buttonElement.textContent = "Adding...";
-  buttonElement.dataset.pending = "true";
-
-  // Use URLSearchParams to ensure PHP reads POST data
-  const params = new URLSearchParams();
-  params.append("product_id", productId);
-
+  const selector = '[data-product-id="' + productId + '"]';
+  const name = buttonElement.closest(".product-card")?.querySelector(".piece-link").firstChild.textContent
+    || buttonElement.closest(".piece-info")?.querySelector("h2").textContent;
+  function setState(label, pending, added = false) {
+    for (const button of document.querySelectorAll(selector + ' .store-product__action')) {
+      button.disabled = pending || added;
+      button.textContent = label;
+      if (pending) button.dataset.pending = "true";
+      else delete button.dataset.pending;
+    }
+  }
+  function finish(success, message) {
+    setState(success ? "Already in cart" : "Add to cart", false, success);
+    const status = document.querySelector('.piece-view[open] ' + selector + ' [role="status"]');
+    if (status) status.textContent = success ? "Added to your cart." : message;
+    else if (success) showToast("success", "Added to cart", name, true);
+    else showToast("error", "Couldn’t add to cart", message);
+    if (success) updateCartCount();
+  }
+  setState("Adding…", true);
   fetch("cart/cart.php", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: params.toString(),
+    body: cartParams({ product_id: productId }),
   })
-    .then((response) => {
-      if (!response.ok) throw new Error(`HTTP error ${response.status}`);
-      return response.json();
-    })
-    .then((data) => {
-      if (data.success) {
-        // Update cart count on success
-        updateCartCount();
-
-        // Show success toast
-        showToast("success", "Added to cart", buttonElement.closest(".product-card").querySelector("h3").textContent, true);
-
-        buttonElement.textContent = "Already in cart";
-        buttonElement.disabled = true;
-        delete buttonElement.dataset.pending;
-      } else {
-        // Show error toast
-        showToast("error", "Couldn’t add to cart", data.message);
-
-        // Reset button for retry
-        resetButton(buttonElement);
-      }
-    })
-    .catch((error) => {
-      console.error("Error:", error);
-      showToast(
-        "error",
-        "Couldn’t add to cart",
-        "Network error. Please check your connection and try again."
-      );
-      resetButton(buttonElement);
+    .then(cartResponse)
+    .then(data => finish(data.success, data.message))
+    .catch(error => {
+      if (error.name !== "AbortError") finish(false, "Check your connection and try again.");
     });
 }
-
-//%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 // Terms and Conditions Functions
 function initTermsAndConditions() {
@@ -503,19 +495,37 @@ function initTermsAndConditions() {
   toggleRegisterButton();
 }
 
-// Terms Links Handler - Updated for new HTML pages
 function initTermsLinks() {
-  document.querySelectorAll(".terms-link").forEach((link) => {
-    link.addEventListener("click", function (e) {
-      e.preventDefault();
-      const type = this.getAttribute("data-type");
+  const reader = document.querySelector(".legal-reader");
+  if (!reader?.showModal) return;
+  const body = reader.querySelector(".reader-body");
+  // Keep the account dialog's Escape and Tab handlers out of the reader.
+  reader.addEventListener("keydown", event => event.stopPropagation());
 
-      if (type === "terms") {
-        // Open pages/terms.html in a new tab
-        window.open("pages/terms.html", "_blank", "width=900,height=700");
-      } else if (type === "privacy") {
-        // Open pages/privacy.html in a new tab
-        window.open("pages/privacy.html", "_blank", "width=900,height=700");
+  document.querySelectorAll(".terms-link").forEach(link => {
+    link.addEventListener("click", async event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      reader.querySelector("#reader-title").textContent = link.textContent;
+      body.textContent = "Loading…";
+      reader.showModal();
+      const controller = new AbortController();
+      reader.addEventListener("close", () => controller.abort(), { once: true });
+      try {
+        const response = await fetch(link.href, { signal: controller.signal });
+        if (!response.ok) throw new Error("Document unavailable");
+        const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+        const article = doc.querySelector("article");
+        if (!article) throw new Error("Document missing");
+        article.prepend(doc.querySelector(".legal-title p:last-child"));
+        body.replaceChildren(article);
+        body.scrollTop = 0;
+      } catch {
+        if (controller.signal.aborted) return;
+        const fallback = document.createElement("a");
+        fallback.href = link.href;
+        fallback.textContent = "Open the full page";
+        body.replaceChildren("Could not load this document. ", fallback);
       }
     });
   });

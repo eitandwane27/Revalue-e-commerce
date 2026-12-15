@@ -4,11 +4,21 @@ require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/paths.php';
 startAccountSession($conn);
 requireAdminPage($conn);
+require_once __DIR__ . '/../config/store_mode.php';
+header('Cache-Control: private, no-store');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Allow: GET, HEAD');
     http_response_code(405);
     exit('Use the order status route to update an order.');
+}
+
+try {
+    $mode = readStoreMode($conn);
+    $modeLabel = $mode['demo'] ? 'Demo mode ON' : 'Live checkout';
+} catch (StoreModeException $error) {
+    $mode = null;
+    $modeLabel = $error->getMessage();
 }
 ?>
 
@@ -31,6 +41,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <script defer src="../assets/js/admin.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
     <title>Store admin | Revalue</title>
+  <?php require __DIR__ . '/../partials/store-history.php'; ?>
+  <link rel="stylesheet" href="../assets/css/links.css">
 </head>
 <body>
     <a class="skip" href="#workspace">Skip to content</a>
@@ -54,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <button type="button" class="nav-item" data-section="orders">
                 <i class="fas fa-shopping-bag"></i>
-                <span class="nav-text">Orders</span>
+                <span class="nav-text">Real orders</span>
                 </button>
 
             <button type="button" class="nav-item" data-section="notifications">
@@ -67,6 +79,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <span class="nav-text">Products</span>
                 </button>
 
+            <button type="button" class="nav-item" data-section="settings">
+                <i class="fas fa-gear" aria-hidden="true"></i>
+                <span class="nav-text">Store Settings</span>
+            </button>
             <button type="button" class="nav-item logout-item" data-section="logout">
                 <i class="fas fa-right-from-bracket"></i>
                 <span class="nav-text">Log out</span>
@@ -78,9 +94,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <main class="main-content" id="workspace" tabindex="-1">
         <!-- Toast Container -->
         <header class="header">
-            <div><p class="eyebrow">Store admin</p><h1 id="page-heading">Overview</h1></div>
+            <div><p class="eyebrow">Store admin <a class="mode-link" href="#settings"><?= htmlspecialchars($modeLabel) ?></a></p><h1 id="page-heading">Overview</h1></div>
             <a class="add-product" href="addProduct.php"><span aria-hidden="true">＋</span> Add product</a>
         </header>
+
+        <section class="content-section" id="settings">
+          <div class="card mode-settings">
+            <h2>Demo Mode</h2>
+            <?php if ($mode): ?>
+              <p><?= $mode['demo'] ? 'Shoppers can try checkout without paying or removing items from the store.' : 'Shoppers can place real orders and purchase items.' ?></p>
+              <p>Changes apply to everyone on their next request. Admin actions on real orders and products always take effect.</p>
+              <form method="post" action="store_settings.php">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                <input type="hidden" name="revision" value="<?= $mode['revision'] ?>">
+                <input type="hidden" name="demo_mode" value="<?= $mode['demo'] ? 0 : 1 ?>">
+                <?php if ($mode['demo']): ?>
+                  <button type="button" class="toast-btn-primary" id="enable-live">Enable live checkout</button>
+                  <dialog id="live-confirm" aria-labelledby="live-title">
+                    <h2 id="live-title">Enable live checkout?</h2>
+                    <p>Real orders will be saved and sold items will disappear from the store.</p>
+                    <button type="button" class="toast-btn toast-btn-secondary" autofocus>Cancel</button>
+                    <button type="submit" class="toast-btn-primary" name="confirm_live" value="1">Confirm live checkout</button>
+                  </dialog>
+                <?php else: ?>
+                  <button class="toast-btn-primary" type="submit">Enable demo mode</button>
+                <?php endif; ?>
+              </form>
+            <?php else: ?>
+              <p role="alert">Checkout temporarily unavailable</p>
+            <?php endif; ?>
+          </div>
+        </section>
 
         <!-- Overview Section -->
         <section class="content-section active" id="overview">
@@ -152,7 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <div class="card recent-orders-card">
     <div class="card-header">
         <div class="card-title">
-            <h2>Recent orders</h2>
+            <h2>Recent real orders</h2>
             <a href="#orders" class="view-orders">View all orders →</a>
         </div>
     </div>

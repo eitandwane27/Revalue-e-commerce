@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../config/paths.php';
+require_once __DIR__ . '/../config/store_mode.php';
 
 class OrderStatusException extends RuntimeException
 {
@@ -33,7 +34,7 @@ function saveDeliveryProof(?array $upload): ?string
     return $path;
 }
 
-function changeOrderStatus(mysqli $conn, int $orderId, int $userId, bool $admin, string $action, ?array $proofUpload): string
+function changeOrderStatus(mysqli $conn, int $orderId, int $userId, bool $admin, string $action, ?array $proofUpload, int $expectedRevision): string
 {
     [$from, $to] = match ($action) {
         'deliver' => ['Pending', 'Delivered'],
@@ -49,6 +50,13 @@ function changeOrderStatus(mysqli $conn, int $orderId, int $userId, bool $admin,
     $proof = null;
     $conn->begin_transaction();
     try {
+        if ($requireOwner) {
+            $mode = readStoreMode($conn, true);
+            requireStoreRevision($mode, $expectedRevision);
+            if ($mode['demo']) {
+                throw new StoreModeException('Store mode changed. Please reload the page.');
+            }
+        }
         $select = $conn->prepare('SELECT user_id, status FROM orders WHERE id = ? FOR UPDATE');
         $select->bind_param('i', $orderId);
         $select->execute();

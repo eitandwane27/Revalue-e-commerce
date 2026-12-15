@@ -74,6 +74,7 @@ if ($reset !== null) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Reset Password | RE-VALUE.PH</title>
   <link rel="stylesheet" href="../assets/css/forgotpass.css">
+  <link rel="stylesheet" href="../assets/css/links.css">
 </head>
 <body>
 <main class="fp-page">

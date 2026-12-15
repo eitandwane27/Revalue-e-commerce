@@ -3,6 +3,7 @@ include __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/paths.php';
 startAccountSession($conn);
+header('Cache-Control: private, no-store');
 
 // Redirect if not logged in
 if (!isset($_SESSION['user_id'])) {
@@ -183,31 +184,51 @@ if (!is_string($section) || !isset($sections[$section])) {
 }
 $name = trim($user['Full_name'] ?? '') ?: ($_SESSION['full_name'] ?? 'My account');
 
-$cartQuery = $conn->prepare("
-    SELECT c.id AS cart_id, i.name, i.size, i.price, i.image, c.quantity
-    FROM cart c JOIN inventory i ON c.product_id = i.id
-    WHERE c.user_id=?
-");
-$cartQuery->bind_param("i", $user_id);
-$cartQuery->execute();
-$cart = $cartQuery->get_result()->fetch_all(MYSQLI_ASSOC);
-$cartQuery->close();
+require_once __DIR__ . '/../orders/demo_orders.php';
+try {
+    $mode = readStoreMode($conn);
+    $cart = array_reverse(activeCartItems($conn, $user_id, $mode));
+} catch (StoreModeException $error) {
+    $mode = null;
+    $cart = [];
+    $orderError = $error->getMessage();
+}
 $cartCount = array_sum(array_column($cart, 'quantity'));
 
-if ($section === 'overview') {
+$demo = $mode['demo'] ?? false;
+$deliveryDelay = 0;
+if ((!$mode || $demo) && in_array($section, ['overview', 'orders'], true)) {
+    $history = $demo ? array_reverse($_SESSION['demo']['orders']) : [];
+    $stats = ['total_orders' => count($history), 'total_spent' => array_sum(array_column($history, 'total'))];
+    $now = time();
+    $orders = [];
+    foreach ($section === 'overview' ? array_slice($history, 0, 5) : $history as $snapshot) {
+        $orders[] = demoOrderView($snapshot, $now);
+    }
+    $pending = array_filter(array_column($orders, 'delivery_delay'));
+    $deliveryDelay = $pending ? min($pending) : 0;
+}
+if ($mode && !$demo && $section === 'overview') {
     $stmt = $conn->prepare("SELECT COUNT(*) AS total_orders, SUM(total_amount) AS total_spent FROM orders WHERE user_id=?");
     $stmt->bind_param("i", $user_id);
     $stmt->execute();
     $stats = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 }
-if ($section === 'overview' || $section === 'orders') {
+if ($mode && !$demo && ($section === 'overview' || $section === 'orders')) {
     $limit = $section === 'overview' ? ' LIMIT 5' : '';
     $stmt = $conn->prepare("SELECT * FROM orders WHERE user_id=? ORDER BY order_date DESC, id DESC" . $limit);
     $stmt->bind_param("i", $user_id);
     $stmt->execute();
     $orders = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
+}
+
+// Older single-item orders stored each snapshot column as plain text.
+function orderSnapshotValues(string $value): array
+{
+    $decoded = json_decode($value, true);
+    return is_array($decoded) ? $decoded : [$value];
 }
 
 function orderBadge(string $status): string
@@ -245,8 +266,13 @@ function orderBadge(string $status): string
   <script defer src="../assets/js/user.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
   <script defer src="../assets/js/shop-motion.js"></script>
+  <?php require __DIR__ . '/../partials/store-history.php'; ?>
+  <link rel="stylesheet" href="../assets/css/links.css">
 </head>
-<body>
+<body class="dashboard-page" data-delivery-delay="<?= $deliveryDelay ?>">
+  <?php if ($mode['demo'] ?? false): ?>
+    <?php require __DIR__ . '/../partials/demo-banner.php'; ?>
+  <?php endif; ?>
   <?php require __DIR__ . '/../account/account-header.php'; ?>
 
   <div class="wrap dashboard">
@@ -254,8 +280,9 @@ function orderBadge(string $status): string
       <div class="identity">
         <span class="initial" aria-hidden="true"><?= htmlspecialchars(mb_strtoupper(mb_substr($name, 0, 1))) ?></span>
         <strong><?= htmlspecialchars($name) ?></strong>
+        <button type="button" class="account-toggle" aria-controls="account-links" aria-expanded="false" hidden>Account</button>
       </div>
-      <nav class="account-nav" aria-label="Account">
+      <nav class="account-nav" id="account-links" aria-label="Account">
         <?php foreach ($sections as $key => $label): ?>
           <a href="?section=<?= $key ?>" <?= $section === $key ? 'aria-current="page"' : '' ?>><?= $label ?></a>
         <?php endforeach; ?>
@@ -268,7 +295,12 @@ function orderBadge(string $status): string
     </aside>
 
     <main id="main" tabindex="-1">
-      <?php if ($orderError !== ''): ?>
+      <?php if ($section === 'cart'): ?>
+        <h1 class="section-title">My cart</h1>
+      <?php endif; ?>
+      <?php if ($orderError === 'Add a shipping address before checking out.'): ?>
+        <p role="alert"><a href="?section=addresses">Add a shipping address</a> before checking out.</p>
+      <?php elseif ($orderError !== ''): ?>
         <p role="alert"><?= htmlspecialchars($orderError) ?></p>
       <?php endif; ?>
       <?php if ($section === 'overview'): ?>
@@ -276,8 +308,8 @@ function orderBadge(string $status): string
           <div class="summary-copy">
             <h1 class="section-title">My <span>account</span></h1>
             <dl>
-              <div><dt>Orders</dt><dd><?= $stats['total_orders'] ?></dd></div>
-              <div><dt>Total spent</dt><dd>₱<?= number_format($stats['total_spent'] ?? 0, 2) ?></dd></div>
+              <div><dt><?= $demo ? 'Demo orders' : 'Orders' ?></dt><dd><?= $stats['total_orders'] ?></dd></div>
+              <div><dt><?= $demo ? 'Demo total' : 'Total spent' ?></dt><dd>₱<?= number_format($stats['total_spent'] ?? 0, 2) ?></dd></div>
               <div><dt>Last order</dt><dd><?= $orders ? date('M j, Y', strtotime($orders[0]['order_date'])) : 'None yet' ?></dd></div>
             </dl>
           </div>
@@ -295,13 +327,13 @@ function orderBadge(string $status): string
               <thead><tr><th>Order</th><th>Date</th><th>Status</th><th>Total</th></tr></thead>
               <tbody>
                 <?php foreach ($orders as $order):
-                    $photo = json_decode($order['product_images'] ?? '[]', true)[0] ?? '';
+                    $photo = $demo ? $order['items'][0]['image'] : (orderSnapshotValues($order['product_images'])[0] ?? '');
                 ?>
                   <tr>
                     <th scope="row">
-                      <a href="?section=orders#order-<?= (int)$order['id'] ?>">
+                      <a href="?section=orders#order-<?= htmlspecialchars((string) $order['id']) ?>">
                         <?php if ($photo): ?><img src="<?= htmlspecialchars(storedImageUrl($photo)) ?>" width="48" height="48" alt=""><?php endif; ?>
-                        #<?= (int)$order['id'] ?>
+                        #<?= htmlspecialchars($demo ? substr($order['id'], 0, 13) : (string) $order['id']) ?>
                       </a>
                     </th>
                     <td><?= date('M j, Y', strtotime($order['order_date'])) ?></td>
@@ -314,7 +346,8 @@ function orderBadge(string $status): string
           <?php endif; ?>
         </section>
       <?php elseif ($section === 'orders'): ?>
-        <h1 class="section-title">My orders</h1>
+        <h1 class="section-title"><?= $demo ? 'My demo orders' : 'My orders' ?></h1>
+        <?php if ($demo): ?><p>Demo orders are delivered after 15 seconds. No payment or shipment will occur.</p><?php endif; ?>
         <?php if ($orderStatusNotice !== null): ?>
           <?php if ($orderStatusNotice['success']): ?>
             <p role="status">Order marked as received.</p>
@@ -323,15 +356,21 @@ function orderBadge(string $status): string
           <?php endif; ?>
         <?php endif; ?>
         <?php foreach ($orders as $row):
-            $names = json_decode($row['product_names'], true) ?: [];
-            $images = json_decode($row['product_images'], true) ?: [];
-            $sizes = json_decode($row['product_sizes'], true) ?: [];
-            $prices = json_decode($row['product_prices'], true) ?: [];
+            $names = $demo ? array_column($row['items'], 'name') : orderSnapshotValues($row['product_names']);
+            $images = $demo ? array_column($row['items'], 'image') : orderSnapshotValues($row['product_images']);
+            $sizes = $demo ? array_column($row['items'], 'size') : orderSnapshotValues($row['product_sizes']);
+            $prices = $demo ? array_column($row['items'], 'price') : orderSnapshotValues($row['product_prices']);
             $count = max(count($names), count($images), count($sizes), count($prices));
         ?>
-          <article class="panel" id="order-<?= (int)$row['id'] ?>">
+          <article class="panel" id="order-<?= htmlspecialchars((string) $row['id']) ?>">
             <div class="spread">
-              <h2>Order #<?= (int)$row['id'] ?></h2>
+              <h2>
+                <?php if ($demo): ?>
+                  <a href="../orders/order_success.php?demo_id=<?= rawurlencode($row['id']) ?>">#<?= htmlspecialchars(substr($row['id'], 0, 13)) ?></a>
+                <?php else: ?>
+                  Order #<?= (int) $row['id'] ?>
+                <?php endif; ?>
+              </h2>
               <?= orderBadge($row['status']) ?>
             </div>
             <p><?= date('M j, Y · g:i A', strtotime($row['order_date'])) ?> · <?= htmlspecialchars($row['payment_method'] ?? '') ?></p>
@@ -340,15 +379,15 @@ function orderBadge(string $status): string
                 <?php if (!empty($images[$i])): ?>
                   <img loading="lazy" src="<?= htmlspecialchars(storedImageUrl($images[$i])) ?>" width="72" height="80" alt="">
                 <?php endif; ?>
-                <div><strong><?= htmlspecialchars($names[$i] ?? 'Item') ?></strong><p>Size <?= htmlspecialchars($sizes[$i] ?? '—') ?></p></div>
-                <strong>₱<?= number_format($prices[$i] ?? 0, 2) ?></strong>
+                <div><strong><?= htmlspecialchars($names[$i] ?? 'Item') ?></strong><p>Size <?= htmlspecialchars($sizes[$i] ?? '—') ?><?= $demo ? ' / Qty ' . (int) $row['items'][$i]['quantity'] : '' ?></p></div>
+                <strong>₱<?= number_format(($prices[$i] ?? 0) * ($row['items'][$i]['quantity'] ?? 1), 2) ?></strong>
               </div>
             <?php endfor; ?>
             <div class="spread total">
-              <strong>Total</strong><strong>₱<?= number_format($row['total_amount'], 2) ?></strong>
+              <strong><?= $demo ? 'Demo total' : 'Total' ?></strong><strong>₱<?= number_format($row['total_amount'], 2) ?></strong>
             </div>
             <?php if ($row['status'] === 'Delivered'): ?>
-              <button class="btn btn--primary" data-receive="<?= (int)$row['id'] ?>">Mark as received</button>
+              <button class="btn btn--primary" data-receive="<?= htmlspecialchars((string) $row['id']) ?>">Mark as received</button>
             <?php endif; ?>
           </article>
         <?php endforeach; ?>
@@ -357,10 +396,13 @@ function orderBadge(string $status): string
             <h2 id="receipt-title">Confirm delivery</h2>
             <input type="hidden" name="action" value="receive">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+            <input type="hidden" name="revision" value="<?= $mode['revision'] ?? 0 ?>">
             <input type="hidden" name="order_id">
-            <p>Only confirm once you’ve received your order. You can’t undo this.</p>
+            <p><?= $demo ? 'Mark this demo order as completed.' : 'Only confirm once you have received your order. You cannot undo this.' ?></p>
             <label>Type RECEIVED to confirm<input name="confirmation" required autocomplete="off"></label>
+            <?php if ($mode && !$demo): ?>
             <label>Product photo (optional)<input type="file" name="productImage" accept="image/*" capture="environment"></label>
+            <?php endif; ?>
             <div class="actions">
               <button type="button" class="btn btn--secondary" data-close>Cancel</button>
               <button class="btn btn--primary">Confirm delivery</button>
@@ -368,10 +410,16 @@ function orderBadge(string $status): string
           </form>
         </dialog>
       <?php elseif ($section === 'cart'): ?>
-        <h1 class="section-title">My cart</h1>
         <?php if ($cart): ?>
+          <form id="removeCart" method="POST" action="../cart/remove_cart.php">
+            <input type="hidden" name="dashboard" value="1">
+            <input type="hidden" name="revision" value="<?= $mode['revision'] ?>">
+            <input type="hidden" name="csrf_token" value="<?= csrfToken() ?>">
+          </form>
           <form class="panel" id="cartForm" method="POST" action="../orders/checkout_review.php">
-            <p>Select the items you want to check out.</p>
+            <input type="hidden" name="revision" value="<?= $mode['revision'] ?>">
+            <input type="hidden" name="csrf_token" value="<?= csrfToken() ?>">
+            <p>Select items to check out.</p>
             <?php foreach ($cart as $item):
                 $total = $item['price'] * $item['quantity'];
             ?>
@@ -380,17 +428,17 @@ function orderBadge(string $status): string
                   <input type="checkbox" name="cart_ids[]" value="<?= (int)$item['cart_id'] ?>" data-total="<?= round($total * 100) ?>">
                   <img src="<?= htmlspecialchars(storedImageUrl($item['image'])) ?>" width="72" height="80" alt="">
                   <span><strong><?= htmlspecialchars($item['name']) ?></strong>
-                    <small>Size <?= htmlspecialchars($item['size']) ?> · <?= (int)$item['quantity'] ?> × ₱<?= number_format($item['price'], 2) ?></small>
+                    <small>Size <?= htmlspecialchars($item['size']) ?> · Qty <?= (int)$item['quantity'] ?><?= $item['quantity'] > 1 ? ' × ₱' . number_format($item['price'], 2) : '' ?></small>
                   </span>
                 </label>
                 <div>
                   <strong>₱<?= number_format($total, 2) ?></strong>
-                  <a class="remove" href="../cart/remove_cart.php?id=<?= (int)$item['cart_id'] ?>">Remove</a>
+                  <button class="remove" type="submit" form="removeCart" name="cart_id" value="<?= (int)$item['cart_id'] ?>"><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#trash-2"/></svg>Remove</button>
                 </div>
               </div>
             <?php endforeach; ?>
             <div class="spread total"><strong>Selected total</strong><output>₱0.00</output></div>
-            <button name="review_checkout" class="btn btn--primary">Review checkout</button>
+            <button name="review_checkout" class="btn btn--primary">Review checkout <svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#arrow-right"/></svg></button>
           </form>
         <?php endif; ?>
       <?php elseif ($section === 'addresses'): ?>
@@ -402,7 +450,7 @@ function orderBadge(string $status): string
             <div><h2><?= ucfirst($type) ?></h2><p><?= $address ? htmlspecialchars($address) : 'No address saved' ?></p></div>
             <form method="post" class="actions">
               <?php if ($address): ?>
-                <button class="remove" name="clear_<?= $type ?>">Remove</button>
+                <button class="remove" name="clear_<?= $type ?>"><svg class="shop-icon" aria-hidden="true"><use href="../assets/icons/checkout.svg#trash-2"/></svg>Remove</button>
               <?php endif; ?>
               <button type="button" class="btn btn--secondary" data-edit="<?= $type ?>" data-address="<?= htmlspecialchars($address) ?>">
                 <?= $address ? 'Edit' : 'Add' ?> address

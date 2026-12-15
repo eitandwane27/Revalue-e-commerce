@@ -1,11 +1,17 @@
 <?php
 include __DIR__ . '/config/db.php';
 require_once __DIR__ . '/config/auth.php';
-require_once __DIR__ . '/config/paths.php';
 startAccountSession($conn);
+header('Cache-Control: private, no-store');
 
 // Keep the shopper's selected filters through account redirects.
-$storeQuery = http_build_query(array_intersect_key($_GET, array_flip(['category', 'size', 'price'])));
+$params = array_filter(array_intersect_key($_GET, array_flip(['category', 'size', 'price', 'q'])), 'is_string');
+$search = mb_substr(trim($params['q'] ?? ''), 0, 80);
+$params['q'] = $search;
+$params = array_filter($params, static fn($value) => $value !== '');
+$itemId = filter_var($_GET['item'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]) ?: null;
+$storeQuery = http_build_query($params + ($itemId ? ['item'=>$itemId] : []));
+$collectionUrl = 'store.php' . ($params ? '?' . http_build_query($params) : '') . '#products';
 $storeReturn = 'store.php' . ($storeQuery ? '?' . $storeQuery . '#products' : '');
 
 // ---- Handle Register ----
@@ -16,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
     $confirm = $_POST['confirm-pass'];
 
     if ($password !== $confirm) {
-        $_SESSION['registerError'] = "Passwords do not match!";
+        $_SESSION['registerError'] = "Passwords do not match.";
         header("Location: " . $storeReturn);
         exit;
     } else {
@@ -27,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
         $checkResult = $check->get_result();
 
         if ($checkResult->num_rows > 0) {
-            $_SESSION['registerError'] = "This email is already registered!";
+            $_SESSION['registerError'] = "This email is already registered.";
             header("Location: " . $storeReturn);
             exit;
         } else {
@@ -44,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
             $stmt->bind_param("ssssssss", $fullname, $email, $hashedPassword, $fname, $lname, $number, $address, $country);
 
             if ($stmt->execute()) {
-                $_SESSION['registerSuccess'] = " Registered successfully!";
+                $_SESSION['registerSuccess'] = "Registration complete.";
                 header("Location: " . $storeReturn);
                 exit;
             } else {
@@ -58,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
 
 // ---- Handle Login ----
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login'])) {
-    $email = trim($_POST['username']); // form field "username" actually contains email
+    $email = trim($_POST['username']);
     $password = $_POST['password'];
 
     $stmt = $conn->prepare("SELECT * FROM users WHERE E_mail = ?");
@@ -160,6 +166,10 @@ foreach ($filterOptions as $name => [$label, $options]) {
 
 $conditions = [];
 $filterValues = [];
+if ($search !== '') {
+    $conditions[] = "name LIKE ? ESCAPE '!'";
+    $filterValues[] = '%' . strtr($search, ['!'=>'!!','%'=>'!%','_'=>'!_']) . '%';
+}
 foreach (['category', 'size'] as $column) {
     $value = $filters[$column];
     if ($value !== '') {
@@ -183,7 +193,7 @@ if ($priceCondition !== null) {
 }
 $hasFilters = $conditions !== [];
 
-$sql = 'SELECT id, name, image, category, size, price FROM inventory';
+$sql = 'SELECT * FROM inventory';
 if ($conditions) {
     $sql .= ' WHERE ' . implode(' AND ', $conditions);
 }
@@ -195,22 +205,29 @@ $catalog->execute();
 $products = $catalog->get_result();
 $catalog->close();
 $productCount = $products->num_rows;
+$selectedProduct = null;
+if ($itemId) {
+    $detail = $conn->prepare('SELECT * FROM inventory WHERE id=?');
+    $detail->bind_param('i', $itemId);
+    $detail->execute();
+    $selectedProduct = $detail->get_result()->fetch_assoc();
+}
 
 $cart_count = 0;
 $productsInCart = [];
 $signedIn = isset($_SESSION['user_id']);
 
-if ($signedIn) {
-    $user_id = $_SESSION['user_id'];
-    $stmt = $conn->prepare('SELECT product_id, quantity FROM cart WHERE user_id = ?');
-    $stmt->bind_param("i", $user_id);
-    $stmt->execute();
-    $cartItems = $stmt->get_result();
-    while ($item = $cartItems->fetch_assoc()) {
-        $productsInCart[$item['product_id']] = true;
-        $cart_count += (int) $item['quantity'];
+require_once __DIR__ . '/cart/demo_cart.php';
+try {
+    $mode = readStoreMode($conn);
+    if ($signedIn) {
+        foreach (activeCartItems($conn, sessionUserId(), $mode) as $item) {
+            $productsInCart[$item['product_id']] = true;
+            $cart_count += (int) $item['quantity'];
+        }
     }
-    $stmt->close();
+} catch (StoreModeException $error) {
+    $mode = null;
 }
 $conn->close();
 ?>
@@ -233,18 +250,28 @@ $conn->close();
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;display=swap">
   <link rel="stylesheet" href="assets/motion/motion.css">
-  <link rel="stylesheet" href="<?= storeEscape(versionedAssetPath('assets/css/styles.css')) ?>">
-  <link rel="stylesheet" href="<?= storeEscape(versionedAssetPath('assets/css/store.css')) ?>">
+  <link rel="stylesheet" href="assets/css/styles.css?v=<?= filemtime(__DIR__ . '/assets/css/styles.css') ?>">
+  <link rel="stylesheet" href="assets/css/store.css?v=<?= filemtime(__DIR__ . '/assets/css/store.css') ?>">
+  <link rel="stylesheet" href="assets/css/legal.css">
   <script>document.documentElement.classList.add('m-enter'); setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700);</script>
   <script type="module" src="assets/motion/motion.js"></script>
   <script type="module" src="assets/moments/moments.js"></script>
   <script defer src="assets/js/carousel.js"></script>
-  <script defer src="assets/js/script.js"></script>
+  <script defer src="assets/js/script.js?v=<?= filemtime(__DIR__ . '/assets/js/script.js') ?>"></script>
+  <script defer src="assets/js/product-details.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
   <script defer src="assets/js/shop-motion.js"></script>
+  <?php require __DIR__ . '/partials/store-history.php'; ?>
+  <link rel="stylesheet" href="assets/css/links.css">
 </head>
-<body class="store-page">
+<body class="store-page" data-revision="<?= $mode['revision'] ?? 0 ?>" data-csrf="<?= csrfToken() ?>">
   <a href="#main" class="skip-link">Skip to content</a>
+  <?php if ($mode['demo'] ?? false): ?>
+    <?php
+      $compactDemoBanner = true;
+      require __DIR__ . '/partials/demo-banner.php';
+    ?>
+  <?php endif; ?>
   <header class="site-header">
     <div class="wrap site-header__inner">
       <a class="brand" href="index.php" aria-label="Revalue home">
@@ -252,9 +279,9 @@ $conn->close();
         <span>RE-VALUE.PH</span>
       </a>
       <nav class="desktop-nav" aria-label="Main navigation">
-        <a href="index.php">Home</a>
-        <a href="store.php" aria-current="page">Shop</a>
-        <a href="index.php#collection">The archive</a>
+        <a href="index.php#new">New drops</a>
+        <a href="index.php#collection">Collections</a>
+        <a href="pages/story.html">Our Story</a>
       </nav>
       <div class="header-actions">
         <?php if ($signedIn): ?>
@@ -262,7 +289,7 @@ $conn->close();
         <?php else: ?>
           <button class="btn btn--secondary store-account" type="button" onclick="openModal()">Sign in</button>
         <?php endif; ?>
-        <button class="btn btn--header store-cart" type="button" onclick="<?= $signedIn ? 'openCartModal()' : 'openModal()' ?>">
+        <button class="btn btn--header store-cart"<?= !$mode ? ' disabled' : '' ?> type="button" onclick="<?= $signedIn ? 'openCartModal()' : 'openModal()' ?>">
           Cart <span class="cart-badge"><?= $cart_count ?></span>
         </button>
         <details class="mobile-nav" data-navigation>
@@ -273,7 +300,10 @@ $conn->close();
           <nav class="mobile-nav__panel" aria-label="Main navigation">
             <a href="index.php">Home <span aria-hidden="true">↗</span></a>
             <a href="store.php" aria-current="page">Shop <span aria-hidden="true">↗</span></a>
-            <a href="index.php#collection">The archive <span aria-hidden="true">↗</span></a>
+            <a href="index.php#new">New drops <span aria-hidden="true">↗</span></a>
+            <a href="index.php#collection">Collections <span aria-hidden="true">↗</span></a>
+            <a href="pages/story.html">Our Story <span aria-hidden="true">↗</span></a>
+            <a href="#contact">Contact <span aria-hidden="true">↗</span></a>
             <?php if ($signedIn): ?>
               <a href="account/userDashboard.php">Account <span aria-hidden="true">↗</span></a>
             <?php else: ?>
@@ -286,6 +316,7 @@ $conn->close();
   </header>
 
   <main id="main" tabindex="-1">
+    <?php if (!$mode): ?><p role="alert">Checkout temporarily unavailable</p><?php endif; ?>
     <section class="hero store-hero" aria-labelledby="store-title" data-enter>
       <div class="wrap">
         <div class="store-hero__layout">
@@ -308,7 +339,11 @@ $conn->close();
           <h2 class="section-title" id="catalog-title">The collection</h2>
           <p class="store-catalog__count"><?= $productCount ?> <?= $productCount === 1 ? 'piece' : 'pieces' ?></p>
         </div>
-        <form class="store-filters" action="store.php#products" method="get" aria-label="Filter the collection">
+        <form class="store-filters" action="store.php#products" method="get" role="search" aria-label="Filter the collection">
+          <div class="store-filter store-search">
+            <label for="find-piece">Search by name</label>
+            <input type="search" name="q" id="find-piece" maxlength="80" placeholder="Find a piece" value="<?= storeEscape($search) ?>">
+          </div>
           <?php foreach ($filterOptions as $name => [$label, $options]): ?>
             <div class="store-filter">
               <label for="filter-<?= $name ?>"><?= $label ?></label>
@@ -320,9 +355,9 @@ $conn->close();
             </div>
           <?php endforeach; ?>
           <div class="store-filter-actions">
-            <button class="btn btn--primary" type="submit">Apply filters</button>
+            <button class="btn btn--primary" type="submit">Search</button>
             <?php if ($hasFilters): ?>
-              <a class="btn btn--secondary" href="store.php#products">Clear filters</a>
+              <a class="btn btn--secondary" href="store.php#products">Reset</a>
             <?php endif; ?>
           </div>
         </form>
@@ -342,16 +377,19 @@ $conn->close();
                 </div>
                 <div class="product-card__info">
                   <p class="product-card__category"><?= storeEscape($filterOptions['category'][1][$product['category']] ?? $product['category']) ?></p>
-                  <h3><?= storeEscape($product['name']) ?></h3>
+                  <h3><a class="piece-link" href="store.php?<?= storeEscape(http_build_query($params + ['item'=>$product['id']])) ?>"><?= storeEscape($product['name']) ?><span aria-hidden="true"> ↗</span></a></h3>
                   <div class="store-product__details">
                     <p class="product-card__price">₱<?= number_format((float) $product['price'], 2) ?></p>
                     <p class="store-product__size">Size <?= storeEscape($product['size']) ?></p>
                   </div>
                   <button class="btn btn--secondary store-product__action" type="button"
-                    onclick="<?= $signedIn ? 'addToCart(' . (int) $product['id'] . ', this)' : 'openModal()' ?>"<?= $inCart ? ' disabled' : '' ?>>
+                    onclick="<?= $signedIn ? 'addToCart(' . (int) $product['id'] . ', this)' : 'openModal()' ?>"<?= (!$mode || $inCart) ? ' disabled' : '' ?>>
                     <?= $inCart ? 'Already in cart' : ($signedIn ? 'Add to cart' : 'Sign in to add') ?>
                   </button>
                 </div>
+                <template id="piece-<?= (int)$product['id'] ?>">
+                  <?php require __DIR__ . '/partials/product_details.php'; ?>
+                </template>
               </li>
             <?php endwhile; ?>
           </ul>
@@ -363,7 +401,21 @@ $conn->close();
         <?php endif; ?>
       </div>
     </section>
+    <?php require __DIR__ . '/partials/shopping_faq.php'; ?>
   </main>
+
+  <dialog class="piece-view" aria-labelledby="piece-title" data-return="<?= storeEscape($collectionUrl) ?>" <?= $itemId ? 'open' : '' ?>>
+    <a class="piece-close" aria-label="Close product details" href="<?= storeEscape($collectionUrl) ?>" autofocus>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M4 4 16 16M16 4 4 16"/>
+      </svg>
+    </a>
+    <div class="piece-content">
+      <?php if ($itemId): ?>
+        <?php $product = $selectedProduct; require __DIR__ . '/partials/product_details.php'; ?>
+      <?php endif ?>
+    </div>
+  </dialog>
 
   <footer class="site-footer" id="footer">
     <div class="wrap">
@@ -377,6 +429,7 @@ $conn->close();
           <ul>
             <li><a class="m-link" href="index.php#collection">The archive</a></li>
             <li><a class="m-link" href="pages/story.html">Our story</a></li>
+            <li><a class="m-link" href="#shopping-faq">Shopping FAQ</a></li>
           </ul>
         </nav>
         <nav id="contact" aria-labelledby="footer-contact" tabindex="-1">
@@ -395,7 +448,7 @@ $conn->close();
           <?php if ($signedIn): ?>
             <form method="post">
               <input type="hidden" name="csrf_token" value="<?= storeEscape(csrfToken()) ?>">
-              <button class="m-link store-logout" type="submit" name="logout" value="1">Log out</button>
+              <button type="submit" name="logout" value="1">Log out</button>
             </form>
           <?php endif; ?>
         </div>
@@ -405,10 +458,21 @@ $conn->close();
 
 
 <?php if (!$signedIn): ?>
+<dialog class="legal-reader" aria-labelledby="reader-title">
+  <form method="dialog">
+    <h2 id="reader-title"></h2>
+    <button class="btn btn--secondary" autofocus>Close</button>
+  </form>
+  <div class="reader-body" tabindex="0"></div>
+</dialog>
 <div class="modal-overlay" id="auth-overlay" style="display: none;"
      data-auth-view="<?= $registerError ? 'register' : (($loginError || $registerSuccess) ? 'login' : '') ?>">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Revalue account">
-    <button class="store-dialog-close" type="button" onclick="closeModal()" aria-label="Close account dialog">×</button>
+    <button class="store-dialog-close" type="button" onclick="closeModal()" aria-label="Close account dialog">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M4 4 16 16M16 4 4 16"/>
+      </svg>
+    </button>
     <div class="first-container">
       <div class="form-content">
         <h2 class="h2-modal">Sign in</h2>
@@ -420,18 +484,18 @@ $conn->close();
             <input type="email" id="username" name="username" autocomplete="email" required />
           </div>
           <div class="input-group">
-            <label class="input-label" for="password">Password</label>
+            <div class="password-heading">
+              <label class="input-label" for="password">Password</label>
+              <a href="account/forgotpass.php">Forgot password?</a>
+            </div>
             <input type="password" id="password" name="password" autocomplete="current-password" required />
           </div>
           <button class="btn-form" type="submit" name="login">Sign In</button>
         </form>
 
-        <div class="forgot-password">
-          <a href="account/forgotpass.php" >Forgot your password?</a>
-          <div class="register-link">
-            <span>New here? </span>
-            <button class="auth-switch" type="button" id="show-register-form">Create an account</button>
-          </div>
+        <div class="register-link">
+          <span>New here? </span>
+          <button class="auth-switch" type="button" id="show-register-form">Create an account</button>
         </div>
 
  </div>
@@ -465,7 +529,7 @@ $conn->close();
         <label class="terms-label">
           <input type="checkbox" id="terms" name="terms" required />
           <span class="checkmark"></span>
-          I agree to the <a href="pages/terms.html" class="terms-link" data-type="terms">Terms and Conditions</a> and <a href="pages/privacy.html" class="terms-link" data-type="privacy">Privacy Policy</a>
+          I agree to the <a href="pages/terms.html" class="terms-link" aria-haspopup="dialog">Terms and Conditions</a> and <a href="pages/privacy.html" class="terms-link" aria-haspopup="dialog">Privacy Policy</a>
         </label>
         <p id="terms-error" class="terms-error" role="alert"></p>
         
@@ -492,7 +556,7 @@ $conn->close();
 <div class="modal-overlay" id="cart-overlay" style="display: none;">
   <div class="cart-modal" role="dialog" aria-modal="true" aria-labelledby="cart-title">
     <div class="cart-header">
-      <h2 id="cart-title">Shopping cart</h2>
+      <h2 id="cart-title"><svg class="shop-icon" aria-hidden="true"><use href="assets/icons/checkout.svg#shopping-cart"/></svg>Shopping cart</h2>
       <button class="close-cart-btn" type="button" onclick="closeCartModal()" aria-label="Close cart">×</button>
     </div>
     
@@ -505,10 +569,14 @@ $conn->close();
       </div>
       
       <div class="cart-summary">
-        <div class="cart-total">
-          <span>Total: ₱<span id="cart-total">0</span></span>
+        <div class="cart-total" aria-live="polite">
+          <span>Total</span>
+          <strong id="cart-total">₱0.00</strong>
         </div>
-        <button class="btn-checkout" type="button" onclick="proceedToCheckout()">Proceed to checkout</button>
+        <?php if ($mode['demo'] ?? false): ?>
+          <p class="cart-demo">Demo only. No payment or shipment.</p>
+        <?php endif; ?>
+        <button class="btn-checkout" type="button" onclick="proceedToCheckout()"><span>Proceed to checkout</span><svg class="shop-icon" aria-hidden="true"><use href="assets/icons/checkout.svg#arrow-right"/></svg></button>
       </div>
     </div>
   </div>
