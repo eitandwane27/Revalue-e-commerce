@@ -1,0 +1,116 @@
+.legal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--header-height);
+  gap: 1rem;
+}
+footer.legal-bar { border-top: 1px solid var(--line); font-weight: 700; }
+.legal-bar a:not(.brand, .btn) { padding-block: 1rem; text-underline-offset: .3em; }
+.legal-title { padding-block: clamp(2.5rem, 6vw, 5rem); color: var(--muted); }
+.legal-title h1 {
+  font: 400 clamp(2.5rem, 8.6vw, 8rem)/1.08 var(--display);
+  text-transform: uppercase;
+  color: var(--ink);
+  margin: .75rem 0 1rem;
+  text-wrap: balance;
+}
+.legal-layout {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 2.3fr);
+  gap: clamp(2rem, 8vw, 8rem);
+  align-items: start;
+  border-top: 1px solid var(--line-strong);
+  padding-block: clamp(2rem, 4vw, 4rem);
+}
+.legal-layout nav { position: sticky; top: calc(var(--header-height) + 2rem); }
+.legal-layout nav p { margin-bottom: .8rem; }
+.legal-layout nav a {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding-block: .85rem;
+  font-size: .9rem;
+  font-weight: 650;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+}
+.legal-layout nav a:hover, .legal-layout ~ footer a:hover { color: var(--green); background-color: var(--surface); }
+.legal-layout span, .legal-reader h2 span {
+  color: var(--green);
+  font: 700 .8rem var(--text);
+  font-variant-numeric: tabular-nums;
+}
+:is(.legal-layout, .legal-reader) article {
+  max-width: 70ch;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+:is(.legal-layout, .legal-reader) article section + section { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 2rem; }
+:is(.legal-layout, .legal-reader) article h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  font-size: clamp(1.35rem, 2.2vw, 2rem);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+:is(.legal-layout, .legal-reader) article section > * + * { margin-top: 1rem; }
+:is(.legal-layout, .legal-reader) article ul { padding-left: 1.25rem; }
+:is(.legal-layout, .legal-reader) article li + li { margin-top: .45rem; }
+:is(.legal-layout, .legal-reader) article li::marker, :is(.legal-layout, .legal-reader) article a, :is(.legal-layout, .legal-reader) article section:target h2 { color: var(--green); }
+.highlight { background: var(--surface); border-left: 3px solid var(--green); padding: 1rem; }
+.data-table { width: 100%; border-collapse: collapse; font-size: .94rem; }
+.data-table :is(th, td) { text-align: left; vertical-align: top; padding: .75rem; border-bottom: 1px solid var(--line); }
+.data-table th { background: var(--surface); }
+.data-table td:first-child { font-weight: 650; width: 34%; overflow-wrap: normal; }
+
+@media (max-width: 800px), (max-height: 540px) {
+  .legal-layout { grid-template-columns: minmax(0, 1fr); }
+  .legal-layout nav { position: static; }
+  .legal-layout nav a { padding-block: .7rem; }
+  .data-table :is(th, td) { padding: .55rem .35rem; }
+  .legal-bar .btn { padding-inline: .75rem; font-size: .75rem; }
+}
+
+.legal-reader {
+  --reader-gutter: clamp(1rem, 4vw, 2rem);
+  width: min(42rem, 94vw);
+  max-height: 90dvh;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+}
+.legal-reader[open] { display: flex; flex-direction: column; }
+.legal-reader::backdrop { background: rgb(20 27 21 / 62%); }
+.legal-reader form {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: .875rem var(--reader-gutter);
+  border-bottom: 1px solid var(--line);
+}
+#reader-title { font: 400 clamp(1.4rem, 4vw, 2rem)/1.2 var(--display); text-transform: uppercase; }
+.legal-reader .btn { background: transparent; box-shadow: none; min-block-size: 2.75rem; padding-inline: 1rem; }
+.legal-reader .btn:hover { background: var(--surface); border-color: var(--green); }
+.reader-body { overflow: auto; overscroll-behavior: contain; padding: 1.25rem var(--reader-gutter) 2rem; }
+.reader-body:focus-visible { outline-offset: -3px; }
+
+/* The store styles articles and sections as cards. Keep the reader a single document. */
+.reader-body :is(article, section) {
+  max-width: none;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.reader-body article > p { color: var(--muted); font-size: .875rem; margin-bottom: 1.25rem; }
+.reader-body article h2 { font-size: 1.35rem; gap: .75rem; }
+.reader-body h2 span { flex-shrink: 0; }
+.reader-body article li { list-style: disc; }

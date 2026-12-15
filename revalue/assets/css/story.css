@@ -1,0 +1,318 @@
+@font-face {
+  font-family: Anton;
+  src: url("../fonts/anton-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+.story-page {
+  --story-screen: calc(100svh - var(--header-height) - 1px);
+}
+
+.story-page .wrap {
+  inline-size: calc(100% - 2 * var(--gutter));
+  max-inline-size: var(--wrap);
+  padding-inline: 0;
+}
+
+.story-page .mobile-nav__panel {
+  max-block-size: calc(100dvh - var(--header-height));
+  overflow-y: auto;
+}
+
+.story-page .mobile-nav__panel a[aria-current="page"] {
+  color: var(--green);
+  font-weight: 850;
+}
+
+.story-hero {
+  padding-block: clamp(1.4rem, 3vw, 2.75rem);
+}
+
+.story-hero__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  align-items: center;
+  gap: clamp(1.25rem, 3vw, 3rem);
+  min-block-size: max(0px, calc(var(--story-screen) - 2 * clamp(1.4rem, 3vw, 2.75rem)));
+}
+
+.story-hero .section-label {
+  font-size: clamp(0.75rem, 1.25vw, 1rem);
+  letter-spacing: 0.2em;
+}
+
+.story-hero h1,
+.story-title,
+.story-purpose h3 {
+  color: var(--ink);
+  font-family: var(--display);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+.story-hero h1 {
+  margin-block: clamp(1rem, 2.1vw, 1.9rem) clamp(1rem, 2.6vw, 2.25rem);
+  font-size: clamp(3rem, 7.8vw, 7.5rem);
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+
+.story-hero h1 span {
+  display: block;
+}
+
+.story-hero h1 .story-hero__accent {
+  color: var(--green);
+}
+
+.story-hero__intro {
+  max-inline-size: 29ch;
+  font-size: clamp(1rem, 1.85vw, 1.625rem);
+  line-height: 1.4;
+}
+
+.story-read {
+  display: inline-flex;
+  min-block-size: 2.75rem;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.65rem;
+  margin-block-start: clamp(0.75rem, 2vw, 1.5rem);
+  padding: 0;
+  border-block-end: 1px solid var(--green);
+  border-radius: 0;
+  color: var(--green);
+  font-size: 0.875rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+.story-read span {
+  font-size: 1.2em;
+  transition: transform 180ms ease;
+}
+
+.story-read:hover span {
+  transform: translateY(0.2rem);
+}
+
+.story-read:active span {
+  transform: translateY(0.32rem);
+}
+
+.story-photo {
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.story-photo picture {
+  display: block;
+  block-size: 100%;
+}
+
+.story-photo img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.story-photo--hero {
+  inline-size: 100%;
+  aspect-ratio: 0.87;
+  max-block-size: max(28rem, calc(var(--story-screen) - 5.5rem));
+}
+
+.story-photo--hero img {
+  object-position: center 46%;
+}
+
+.story-chapter {
+  min-block-size: var(--story-screen);
+  padding-block: clamp(2.5rem, 5vw, 4.75rem);
+}
+
+.story-chapter--opening {
+  position: relative;
+}
+
+.story-chapter--opening::before {
+  position: absolute;
+  inset: 0 var(--gutter) auto;
+  max-inline-size: var(--wrap);
+  margin-inline: auto;
+  border-block-start: 1px solid var(--line-strong);
+  content: "";
+}
+
+.story-title {
+  font-size: clamp(2.45rem, 5.65vw, 5.25rem);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+}
+
+.story-chapter__intro {
+  max-inline-size: 64ch;
+  margin-block-start: 0.85rem;
+  font-size: clamp(1rem, 1.5vw, 1.28rem);
+  line-height: 1.55;
+}
+
+.story-photo--wide {
+  block-size: clamp(18rem, 51svh, 32rem);
+  margin-block-start: clamp(1.35rem, 2.4vw, 2.25rem);
+}
+
+.story-photo--wide img {
+  object-position: center 16%;
+}
+
+.story-chapter--care {
+  display: grid;
+  align-items: center;
+  background: var(--surface);
+}
+
+.story-chapter__inner--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(1.5rem, 5vw, 5rem);
+}
+
+.story-photo--care {
+  aspect-ratio: 0.98;
+  max-block-size: 76svh;
+}
+
+.story-photo--care img {
+  object-position: center 42%;
+}
+
+.story-chapter--purpose .story-chapter__inner {
+  display: grid;
+  align-content: center;
+  gap: clamp(1.45rem, 2.4vw, 2.25rem);
+}
+
+.story-photo--closing {
+  block-size: clamp(12rem, 32svh, 23rem);
+}
+
+.story-photo--closing img {
+  object-position: center 55%;
+}
+
+.story-purpose {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.25rem, 5vw, 4rem);
+}
+
+.story-purpose > div {
+  padding-block-start: 1.25rem;
+  border-block-start: 1px solid var(--line-strong);
+}
+
+.story-purpose h3 {
+  margin-block-end: 0.45rem;
+  color: var(--green);
+  font-size: clamp(1.5rem, 2.5vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.story-purpose p {
+  max-inline-size: 42ch;
+}
+
+.story-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+}
+
+.story-footer .site-footer__wordmark {
+  font-size: clamp(1.9rem, 3.6vw, 3.1rem);
+}
+
+.story-footer__links {
+  display: flex;
+  gap: 1rem;
+}
+
+.story-footer__links a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+}
+
+.story-footer p {
+  color: #c8d4c7;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 53.99rem) {
+  .story-hero {
+    display: grid;
+    align-content: center;
+    min-block-size: var(--story-screen);
+    padding-block: clamp(1.5rem, 5vw, 2.25rem);
+  }
+
+  .story-hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(1.5rem, 4vw, 2rem);
+    min-block-size: 0;
+  }
+
+  .story-hero h1 {
+    font-size: clamp(2.7rem, 13vw, 5rem);
+  }
+
+  .story-photo--hero {
+    aspect-ratio: 0.98;
+    max-block-size: none;
+  }
+
+  .story-photo--wide {
+    aspect-ratio: 0.85;
+    block-size: auto;
+  }
+
+  .story-chapter__inner--split,
+  .story-purpose {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .story-chapter--purpose .btn {
+    inline-size: 100%;
+  }
+
+  .story-footer {
+    justify-content: flex-start;
+    column-gap: 1rem;
+  }
+}
+
+@media (min-width: 36rem) and (max-width: 53.99rem) {
+  .story-photo--hero,
+  .story-photo--wide {
+    aspect-ratio: 1.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-read span {
+    transition: none;
+  }
+
+  .story-read:is(:hover, :active) span {
+    transform: none;
+  }
+}
+
